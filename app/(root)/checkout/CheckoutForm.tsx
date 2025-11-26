@@ -396,17 +396,6 @@ export function CheckoutForm() {
         onOpenChange={(open) => setAlertDialog({ ...alertDialog, open })}
       >
         <DialogContent className="p-0">
-          {/* <DialogHeader>
-            <DialogTitle>Alert</DialogTitle>
-            <DialogDescription>{alertDialog.message}</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              onClick={() => setAlertDialog({ open: false, message: "" })}
-            >
-              Close
-            </Button>
-          </DialogFooter> */}
           <AlertDestructive message={alertDialog.message} />
         </DialogContent>
       </Dialog>

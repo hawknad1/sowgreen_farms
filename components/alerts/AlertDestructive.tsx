@@ -105,7 +105,8 @@ export function AlertDestructive({
         console.error("Error fetching staff:", err)
         setError("Unable to load contact information")
         // setSupportPhones("our support team")
-        setSupportPhones("0241 234 234")
+        // setSupportPhones("0241 234 234")
+        setSupportPhones("0546729407 / 0544437775")
       } finally {
         setIsLoading(false)
       }
