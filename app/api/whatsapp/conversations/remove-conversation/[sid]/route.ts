@@ -27,10 +27,8 @@ import { NextResponse } from "next/server"
 //   }
 // }
 
-export async function DELETE(
-  request: Request,
-  { params }: { params: { sid: string } }
-) {
+export async function DELETE(request: Request, props: { params: Promise<{ sid: string }> }) {
+  const params = await props.params
   const { sid } = params
 
   try {
@@ -44,6 +42,13 @@ export async function DELETE(
       return NextResponse.json({
         message: `Couldnt find conversation sid: ${sid}`,
       })
+
+    if (!twilioClient) {
+      return NextResponse.json(
+        { error: "Twilio is not configured" },
+        { status: 503 }
+      )
+    }
 
     await twilioClient.conversations.v1.conversations(sid).remove()
     console.log(`✅ Conversation ${sid} deleted`)

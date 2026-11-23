@@ -2,9 +2,9 @@
 
 import * as React from "react"
 import { ColumnDef } from "@tanstack/react-table"
-import { ArrowUpDown, CircleCheck, MoreHorizontal } from "lucide-react"
+import { ArrowUpDown, MoreHorizontal } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Order, Payment } from "@/types"
+import type { Order } from "@/types"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   DropdownMenu,
@@ -14,7 +14,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { options } from "@/lib/utils"
 import { useRouter } from "next/navigation"
 
 export const columns: ColumnDef<Order>[] = [
@@ -91,7 +90,9 @@ export const columns: ColumnDef<Order>[] = [
     accessorKey: "shippingAddress.name",
     header: "Name",
     cell: ({ row }) => (
-      <div className="capitalize">{row.original.shippingAddress.name}</div>
+      <div className="capitalize">
+        {row.original.shippingAddress?.name ?? "Unknown customer"}
+      </div>
     ),
     enableHiding: false,
   },
@@ -126,14 +127,21 @@ export const columns: ColumnDef<Order>[] = [
   },
 
   {
-    accessorKey: "total",
-    header: () => <div className="text-right">Total</div>,
+    accessorKey: "updatedOrderTotal",
+    header: ({ column }) => (
+      <Button
+        variant="ghost"
+        onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
+      >
+        Total
+        <ArrowUpDown className="ml-2 h-4 w-4" />
+      </Button>
+    ),
 
     cell: ({ row }) => {
-      const total = parseFloat(row.getValue("total"))
-      const orderTotal = row.original.deliveryFee + total
-      const creditAppliedTotal = row.original.creditAppliedTotal
-      const updatedOrderTotal = row.original.updatedOrderTotal
+      const updatedOrderTotal =
+        row.original.updatedOrderTotal ??
+        (row.original.total ?? 0) + (row.original.deliveryFee ?? 0)
 
       const formatted = new Intl.NumberFormat("en-US", {
         style: "currency",

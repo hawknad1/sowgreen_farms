@@ -1,6 +1,6 @@
 import React from "react"
 
-const Page = (): JSX.Element | null => {
+const Page = (): React.ReactElement | null => {
   return null
 }
 

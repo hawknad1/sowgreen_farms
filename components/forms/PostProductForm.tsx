@@ -336,9 +336,11 @@ const PostProductForm = ({
                 {productImageUrl && (
                   <div className="mt-4">
                     <p>Uploaded Image:</p>
-                    <img
+                    <Image
                       src={productImageUrl}
                       alt="Uploaded"
+                      width={96}
+                      height={96}
                       className="w-24 h-24 object-cover"
                     />
                   </div>

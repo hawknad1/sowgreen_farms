@@ -1,6 +1,11 @@
 "use client"
 import React, { useEffect, useState } from "react"
-import ProductDataTable from "./data-table"
+import dynamic from "next/dynamic"
+
+const ProductDataTable = dynamic(() => import("./data-table"), {
+  ssr: false,
+  loading: () => <div className="p-6">Loading products…</div>,
+})
 
 const AdminProducts = () => {
   const [products, setProducts] = useState([])

@@ -214,6 +214,7 @@ import fs from "fs/promises"
 import path from "path"
 import Papa from "papaparse"
 import { generateDescriptionForProduct } from "@/lib/ai/openAi"
+import { requireRole } from "@/lib/api/authz"
 
 // Define the structure for a product after being processed
 interface ProcessedProduct {
@@ -255,6 +256,9 @@ function parseWeight(weightInput: string | undefined | null): number {
  */
 export async function POST(req: NextRequest) {
   try {
+    const roleResult = await requireRole(["admin", "supervisor"])
+    if (!roleResult.ok) return roleResult.response
+
     // Make sure the filename here matches the one in your project root
     const filePath = path.join(process.cwd(), "products-new.csv")
     const fileContent = await fs.readFile(filePath, "utf-8")

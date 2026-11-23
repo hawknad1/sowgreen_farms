@@ -1,103 +1,36 @@
-import React from "react"
-import DiscountClient from "./DiscountClient"
+import { getCatalogPage } from "@/lib/catalog"
 import { getCategories } from "@/lib/utils"
-import prisma from "@/lib/prismadb"
-import { Product } from "@/types"
+import DiscountClient from "./DiscountClient"
 
-interface ProductsPageProps {
-  searchParams: {
-    sort?: string
-    category?: string
-  }
-}
-
-async function getProducts(
-  sort?: string,
+interface DiscountSearchParams {
+  sort?: string
   category?: string
-): Promise<Product[]> {
-  let where: any = {
-    discount: {
-      gt: 0, // 'gt' means "greater than"
-    },
-  }
-  let orderBy: any = {}
-
-  if (category && category !== "All Category") {
-    where.categoryName = category
-  }
-
-  // ✅ Apply the same corrected sorting logic here
-  switch (sort) {
-    case "popularity":
-      orderBy = { purchaseCount: "desc" }
-      break
-    case "price-low":
-      orderBy = { variants: { _min: { price: "asc" } } }
-      break
-    case "price-high":
-      orderBy = { variants: { _max: { price: "desc" } } }
-      break
-    case "newest":
-      orderBy = { createdAt: "desc" }
-      break
-    default:
-      orderBy = { title: "asc" }
-      break
-  }
-
-  try {
-    const productsFromDb = await prisma.product.findMany({
-      where,
-      orderBy,
-      include: {
-        variants: true,
-        partner: true,
-        category: true,
-        wishLists: true,
-        productHistory: true,
-        priceHistory: true,
-      },
-    })
-
-    // ✅ Apply the same type casting and serialization fix here
-    const serializedProducts = productsFromDb.map((product) => ({
-      ...product,
-      createdAt: product.createdAt.toISOString(),
-      updatedAt: product.updatedAt.toISOString(),
-      images: (product.images as { url: string; publicId: string }[]) || [],
-      variants: product.variants.map((variant) => ({
-        ...variant,
-        createdAt: variant.createdAt.toISOString(),
-        updatedAt: variant.updatedAt.toISOString(),
-      })),
-      productHistory: product.productHistory
-        ? product.productHistory.map((history) => ({
-            ...history,
-            createdAt: history.createdAt.toISOString(),
-          }))
-        : [],
-    }))
-
-    return serializedProducts
-  } catch (error) {
-    console.error("Error fetching initial products:", error)
-    return []
-  }
+  discount?: string
+  page?: string
 }
 
-// ... (The rest of your ProductsPage component)
-const ProductsPage = async ({
+export default async function DiscountPage({
   searchParams,
 }: {
-  searchParams: { sort?: string; category?: string }
-}) => {
-  const { sort, category } = searchParams
-  const initialProducts = await getProducts(sort, category)
-  const categories = await getCategories()
+  searchParams: Promise<DiscountSearchParams>
+}) {
+  const params = await searchParams
+  const [catalog, categories] = await Promise.all([
+    getCatalogPage({
+      page: params.page,
+      sort: params.sort,
+      category: params.category,
+      discounted: true,
+      minDiscount: params.discount,
+    }),
+    getCategories(),
+  ])
 
   return (
-    <DiscountClient initialProducts={initialProducts} categories={categories} />
+    <DiscountClient
+      initialProducts={catalog.products}
+      categories={categories}
+      pagination={catalog}
+    />
   )
 }
-
-export default ProductsPage

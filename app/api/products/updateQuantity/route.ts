@@ -1,6 +1,7 @@
 // app/api/products/updateQuantity/route.ts
 import { NextResponse } from "next/server"
 import prisma from "@/lib/prismadb"
+import { requireRole } from "@/lib/api/authz"
 
 // export async function POST(request: Request) {
 //   try {
@@ -69,169 +70,86 @@ import prisma from "@/lib/prismadb"
 
 export async function POST(request: Request) {
   try {
-    // console.log("=== Update Quantity API Called ===")
-    // console.log("Environment:", process.env.NODE_ENV)
-    // console.log("Database URL exists:", !!process.env.DATABASE_URL)
+    const roleResult = await requireRole(["admin", "supervisor"])
+    if (!roleResult.ok) return roleResult.response
 
-    const body = await request.json()
-    // console.log("Raw request body:", JSON.stringify(body, null, 2))
-
-    const { products } = body
-
-    // Enhanced validation
-    if (!products) {
-      console.error("No products field in request")
-      return NextResponse.json(
-        { error: "Missing 'products' field in request body" },
-        { status: 400 }
-      )
-    }
+    const { products } = await request.json()
 
     if (!Array.isArray(products)) {
-      console.error("Products is not an array:", typeof products)
-      return NextResponse.json(
-        { error: "Products must be an array" },
-        { status: 400 }
-      )
+      return NextResponse.json({ error: "Products must be an array" }, { status: 400 })
     }
-
     if (products.length === 0) {
-      console.warn("Empty products array")
-      return NextResponse.json({
-        message: "No products to update",
-      })
+      return NextResponse.json({ message: "No products to update" })
     }
 
-    // console.log(`Processing ${products.length} products`)
+    const normalized = products.map((entry: any, index: number) => {
+      const productId = entry?.item?.productId
+      const quantity = entry?.quantity
 
-    // Process each product
-    for (let i = 0; i < products.length; i++) {
-      const orderProduct = products[i]
-      // console.log(`\n--- Processing product ${i + 1}/${products.length} ---`)
-      // console.log("Order product:", JSON.stringify(orderProduct, null, 2))
-
-      const { item, quantity } = orderProduct
-
-      // Validate item exists
-      if (!item) {
-        // console.error(`Product ${i + 1}: Missing 'item' field`)
-        return NextResponse.json(
-          { error: `Product at index ${i} is missing 'item' field` },
-          { status: 400 }
-        )
+      if (!productId) {
+        throw new Error(`Product at index ${index} is missing productId`)
       }
-
-      // Validate productId
-      if (!item.productId) {
-        // console.error(`Product ${i + 1}: Missing productId in item:`, item)
-        return NextResponse.json(
-          { error: `Product at index ${i} is missing 'productId'` },
-          { status: 400 }
-        )
-      }
-
-      // Validate quantity
       if (typeof quantity !== "number" || quantity < 1) {
-        // console.error(`Product ${i + 1}: Invalid quantity:`, quantity)
+        throw new Error(`Product at index ${index} has invalid quantity`)
+      }
+
+      return { productId, quantity }
+    })
+
+    const requiredByProduct = normalized.reduce<Record<string, number>>((acc, current) => {
+      acc[current.productId] = (acc[current.productId] ?? 0) + current.quantity
+      return acc
+    }, {})
+
+    const productIds = Object.keys(requiredByProduct)
+    const productsInDb = await prisma.product.findMany({
+      where: { id: { in: productIds } },
+      select: { id: true, title: true, quantity: true },
+    })
+
+    const productMap = new Map(productsInDb.map((product) => [product.id, product]))
+    for (const productId of productIds) {
+      const product = productMap.get(productId)
+      if (!product) {
+        return NextResponse.json({ error: `Product ${productId} not found` }, { status: 404 })
+      }
+
+      const required = requiredByProduct[productId]
+      if (product.quantity < required) {
         return NextResponse.json(
-          { error: `Product at index ${i} has invalid quantity: ${quantity}` },
+          {
+            error: `Insufficient stock for ${product.title}`,
+            available: product.quantity,
+            requested: required,
+          },
           { status: 400 }
         )
       }
-
-      // console.log(
-      //   `Product ID: ${item.productId}, Quantity to deduct: ${quantity}`
-      // )
-
-      // Check if product exists
-      try {
-        const product = await prisma.product.findUnique({
-          where: { id: item.productId },
-          select: {
-            id: true,
-            title: true,
-            quantity: true,
-            isInStock: true,
-          },
-        })
-
-        if (!product) {
-          console.error(`Product not found: ${item.productId}`)
-          return NextResponse.json(
-            {
-              error: `Product with ID ${item.productId} not found in database`,
-            },
-            { status: 404 }
-          )
-        }
-
-        // console.log(
-        //   `Found product: ${product.title}, Current stock: ${product.quantity}`
-        // )
-
-        // Check stock availability
-        if (product.quantity < quantity) {
-          console.error(
-            `Insufficient stock for ${product.title}. ` +
-              `Available: ${product.quantity}, Requested: ${quantity}`
-          )
-          return NextResponse.json(
-            {
-              error: `Insufficient stock for ${product.title}`,
-              available: product.quantity,
-              requested: quantity,
-            },
-            { status: 400 }
-          )
-        }
-
-        const updatedQuantity = product.quantity - quantity
-        const isInStock = updatedQuantity > 0 ? "in-stock" : "out-of-stock"
-
-        // console.log(
-        //   `Updating: ${product.title} | ` +
-        //     `${product.quantity} → ${updatedQuantity} | ` +
-        //     `Status: ${isInStock}`
-        // )
-
-        // Update the product
-        await prisma.product.update({
-          where: { id: item.productId },
-          data: {
-            quantity: updatedQuantity,
-            isInStock: isInStock,
-          },
-        })
-
-        console.log(`✅ Successfully updated ${product.title}`)
-      } catch (dbError: any) {
-        console.error(`Database error for product ${item.productId}:`, dbError)
-        throw dbError
-      }
     }
 
-    console.log("\n=== All products updated successfully ===")
+    await prisma.$transaction(
+      productIds.map((productId) => {
+        const product = productMap.get(productId)!
+        const newQuantity = product.quantity - requiredByProduct[productId]
+        return prisma.product.update({
+          where: { id: productId },
+          data: {
+            quantity: newQuantity,
+            isInStock: newQuantity > 0 ? "in-stock" : "out-of-stock",
+          },
+        })
+      })
+    )
+
     return NextResponse.json({
       message: "Product quantities updated successfully",
-      updated: products.length,
+      updated: productIds.length,
     })
   } catch (error: any) {
-    console.error("=== FATAL ERROR in updateQuantity ===")
-    console.error("Error name:", error?.name)
-    console.error("Error message:", error?.message)
-    console.error("Error stack:", error?.stack)
-
-    // Check for specific Prisma errors
-    if (error?.code) {
-      console.error("Prisma error code:", error.code)
-    }
-
     return NextResponse.json(
       {
         error: "Failed to update product quantities",
         details: error?.message,
-        code: error?.code,
-        timestamp: new Date().toISOString(),
       },
       { status: 500 }
     )

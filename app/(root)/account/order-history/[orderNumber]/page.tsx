@@ -1,456 +1,469 @@
-"use client"
-import Image from "next/image"
-import ChangeDeliveryMethodDialog from "./DeliveryMethodDialog"
-import CancelCustomerOrderDialog from "./CancelCustomerOrderDialog"
-import EditCustomerOrderDialog from "./EditCustomerOrderDialog"
-import PaystackPayNow from "./PaystackPayNow"
-
-import { Order, User, UserProps } from "@/types"
-import { useEffect, useState } from "react"
-import { formatCurrency } from "@/lib/utils"
-import { capitalizeName } from "@/lib/capitalizeName"
-import { deductBalance } from "@/lib/actions/deductBalance"
-import { useSession } from "next-auth/react"
-import { getUser } from "@/lib/actions/getUser"
+import { auth } from "@/auth"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Skeleton } from "@/components/ui/skeleton"
-import { Button } from "@/components/ui/button"
-import { SquarePen } from "lucide-react"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
+import { capitalizeName } from "@/lib/capitalizeName"
+import prisma from "@/lib/prismadb"
+import { TaxService } from "@/lib/serviceCharge"
+import { getPaystackPublicKey } from "@/lib/paystack-config"
+import { formatCurrency } from "@/lib/utils"
+import type {
+  CustomerOrderDetail,
+  CustomerOrderImage,
+} from "@/types/customer-order-detail"
+import Image from "next/image"
+import Link from "next/link"
+import { notFound, redirect } from "next/navigation"
+import CancelCustomerOrderDialog from "./CancelCustomerOrderDialog"
 import EditNotesDialog from "./EditNotesDialog"
+import PaystackPayNow from "./PaystackPayNow"
+import EditOrderProductsDialog from "./EditOrderProductsDialog"
+import ChangeDeliveryMethodDialog from "./DeliveryMethodDialog"
 
-const OrderDetailPage = ({ params }: { params: { orderNumber: string } }) => {
-  const [orderDetails, setOrderDetails] = useState<Order | null>(null)
-  const [userData, setUserData] = useState<User | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
-  const { data: session } = useSession()
-  const user = session?.user as UserProps
-  const { orderNumber } = params
+export const dynamic = "force-dynamic"
 
-  useEffect(() => {
-    const fetchUser = async () => {
-      if (!user?.email) return
+function formatDeliveryMethod(method: string) {
+  const trimmed = method.trim()
+  if (!trimmed) return "Not specified"
+  if (trimmed.toLowerCase().startsWith("home delivery")) return trimmed
+  return `PICK UP @ ${trimmed.replace(/^pickup-?/i, "").trim()}`
+}
 
-      setIsLoading(true)
-      const data = await getUser(user.email)
-      if (data) setUserData(data)
-      setIsLoading(false)
-    }
-
-    fetchUser()
-  }, [user?.email])
-
-  useEffect(() => {
-    async function fetchOrderDetails() {
-      try {
-        const res = await fetch(`/api/order-history/${orderNumber}`, {
-          method: "GET",
-          cache: "no-store",
-        })
-        if (!res.ok) throw new Error(res.statusText)
-        const data = await res.json()
-        setOrderDetails(data)
-      } catch (error) {
-        console.error("Error fetching order details:", error)
-      } finally {
-        setIsLoading(false)
-      }
-    }
-    fetchOrderDetails()
-  }, [orderNumber])
-
-  const orderTotal = orderDetails?.total + orderDetails?.deliveryFee
-  const balance = userData?.user?.balance
-  const { updatedBalance, updatedOrderTotal } = deductBalance(
-    balance,
-    orderTotal
-  )
-
-  if (isLoading) {
-    return (
-      <div className="w-full min-h-screen flex justify-center items-center">
-        <div className="space-y-4 w-full max-w-5xl px-4">
-          <Skeleton className="h-12 w-full" />
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <Skeleton className="h-64 w-full" />
-            <Skeleton className="h-64 w-full" />
-          </div>
-          <Skeleton className="h-96 w-full" />
-        </div>
-      </div>
-    )
-  }
-
-  const deliveryMethodNew = orderDetails?.shippingAddress?.deliveryMethod
-
-  function formatDeliveryMethod(method: string) {
-    const trimmed = method?.trim()
-    if (trimmed?.toLowerCase().startsWith("home delivery")) {
-      return trimmed
-    }
-    const cleaned = trimmed?.replace(/^pickup-?/i, "").trim()
-    return `PICK UP @ ${cleaned}`
-  }
-
-  const status = orderDetails?.status
-    .split(" ")
+function titleCase(value: string) {
+  return value
+    .split(/[\s-]+/)
+    .filter(Boolean)
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
     .join(" ")
+}
 
-  const name = capitalizeName(orderDetails?.shippingAddress.name)
-
-  const disablePayNow =
-    orderDetails?.status === "confirmed" && updatedOrderTotal === 0
-
-  const getStatusBadgeVariant = () => {
-    switch (orderDetails?.status.toLowerCase()) {
-      case "confirmed":
-        return "default"
-      case "pending":
-        return "secondary"
-      case "cancelled":
-        return "destructive"
-      case "delivered":
-        return "success"
-      default:
-        return "outline"
-    }
-  }
-
-  return (
-    <div className="min-h-screen bg-gray-50 py-8 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-5xl mx-auto space-y-8">
-        {/* Order Summary Header */}
-        <div className="bg-white rounded-lg shadow-sm overflow-hidden">
-          <div className="p-4 sm:p-6 border-b border-gray-200">
-            <h1 className="text-2xl font-bold text-gray-900 mb-2">
-              Order #{orderDetails?.orderNumber}
-            </h1>
-            <p className="text-gray-500 text-sm">
-              Placed on{" "}
-              {new Date(orderDetails?.createdAt).toLocaleDateString("en-GH", {
-                day: "numeric",
-                month: "long",
-                year: "numeric",
-                hour: "2-digit",
-                minute: "2-digit",
-              })}
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 p-4 sm:p-6">
-            <div>
-              <p className="text-sm font-medium text-gray-500">Status</p>
-              <Badge variant={getStatusBadgeVariant()} className="mt-1">
-                {status}
-              </Badge>
-            </div>
-            <div>
-              <p className="text-sm font-medium text-gray-500">
-                Delivery Method
-              </p>
-              <p className="text-sm text-gray-900 mt-1">
-                {formatDeliveryMethod(deliveryMethodNew)}
-              </p>
-            </div>
-            <div>
-              <p className="text-sm font-medium text-gray-500">Order Total</p>
-              <p className="text-sm text-gray-900 mt-1">
-                {formatCurrency(orderTotal, "GHS")}
-              </p>
-            </div>
-            <div>
-              <p className="text-sm font-medium text-gray-500">Payment</p>
-              <p className="text-sm text-gray-900 mt-1 capitalize">
-                {orderDetails?.paymentAction === "paid" ? (
-                  <span className="text-emerald-600">
-                    Paid ({orderDetails?.paymentMode})
-                  </span>
-                ) : (
-                  <span className="text-amber-600">Pending</span>
-                )}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Two Column Layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Delivery Address Card */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-lg">Address</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-1">
-                <p className="text-sm font-medium text-gray-900">{name}</p>
-                <p className="text-sm text-gray-600">
-                  {orderDetails?.shippingAddress.address},<br />
-                  {orderDetails?.shippingAddress.city} -{" "}
-                  {orderDetails?.shippingAddress.region}
-                </p>
-                <p className="text-sm text-gray-600">
-                  {orderDetails?.shippingAddress.phone}
-                </p>
-                <p className="text-sm text-gray-600">
-                  {orderDetails?.shippingAddress.email}
-                </p>
-              </div>
-              {/* <TooltipProvider>
-                <div className="flex w-full justify-between mt-1.5 items-center">
-                  <h3 className="font-medium">
-                    NOTE: <br />
-                    <span className="text-sm">
-                      {orderDetails?.specialNotes}
-                    </span>
-                  </h3>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <button>
-                        <SquarePen className="w-4 h-4" />
-                      </button>{" "}
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      <p>Edit notes</p>
-                    </TooltipContent>
-                  </Tooltip>
-                </div>
-              </TooltipProvider> */}
-
-              {orderDetails?.specialNotes && (
-                <EditNotesDialog order={orderDetails} />
-              )}
-            </CardContent>
-          </Card>
-
-          {/* Order Summary Card */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-lg">Order Summary</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-3">
-                <div className="flex justify-between">
-                  <span className="text-sm text-gray-600">Subtotal</span>
-                  <span className="text-sm font-medium">
-                    {formatCurrency(orderDetails?.total, "GHS")}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-sm text-gray-600">Delivery Fee</span>
-                  <span className="text-sm font-medium">
-                    {formatCurrency(orderDetails?.deliveryFee, "GHS")}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span
-                    className={`text-sm font-medium ${
-                      orderDetails?.creditAppliedTotal >= 0
-                        ? "text-emerald-600"
-                        : "text-red-600"
-                    }`}
-                  >
-                    {orderDetails?.creditAppliedTotal >= 0
-                      ? "Credit Balance"
-                      : "Balance Due"}
-                  </span>
-                  <span
-                    className={`text-sm font-medium ${
-                      orderDetails?.creditAppliedTotal >= 0
-                        ? "text-emerald-600"
-                        : "text-red-600"
-                    }`}
-                  >
-                    {formatCurrency(
-                      Math.abs(orderDetails?.creditAppliedTotal),
-                      "GHS"
-                    )}
-                  </span>
-                </div>
-                <div className="border-t border-gray-200 pt-2 flex justify-between">
-                  <span className="text-sm font-medium text-gray-900">
-                    Total
-                  </span>
-                  <span className="text-sm font-medium text-gray-900">
-                    {formatCurrency(orderTotal, "GHS")}
-                  </span>
-                </div>
-                <div className="flex justify-between rounded-md">
-                  <span className="text-sm font-semibold text-red-600">
-                    Total Due
-                  </span>
-                  <span className="text-sm font-semibold text-red-600">
-                    {formatCurrency(orderDetails?.updatedOrderTotal, "GHS")}
-                  </span>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Action Buttons */}
-        <div className="bg-white rounded-lg shadow-sm px-4 py-4 sm:px-6 sm:py-4">
-          {" "}
-          {/* Increased vertical padding */}
-          <div className="flex flex-col sm:flex-row justify-between items-center gap-4">
-            {" "}
-            {/* Changed items-start to items-center */}
-            <h2 className="text-lg font-semibold text-gray-900">
-              Order Actions
-            </h2>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 w-full sm:w-auto">
-              <PaystackPayNow
-                order={orderDetails}
-                updatedBalance={updatedBalance}
-                disablePayNow={disablePayNow}
-              />
-              <EditCustomerOrderDialog order={orderDetails} />
-              <CancelCustomerOrderDialog order={orderDetails} />
-              <ChangeDeliveryMethodDialog order={orderDetails} customer />
-            </div>
-          </div>
-        </div>
-
-        {/* Order Items */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg">Order Items</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="max-h-[400px] overflow-y-auto pr-2 -mr-2 custom-scrollbar">
-              <div className="space-y-4">
-                {orderDetails?.products?.map((product, index) => (
-                  <div
-                    key={index}
-                    className={`flex flex-col sm:flex-row justify-between p-4 border border-gray-200 rounded-lg ${
-                      product?.available === false && "opacity-70 bg-gray-50"
-                    }`}
-                  >
-                    <div className="flex items-start space-x-4">
-                      <div className="relative h-20 w-20 flex-shrink-0">
-                        <Image
-                          src={
-                            product?.product?.images[0]?.url ||
-                            product?.product?.imageUrl
-                          }
-                          alt={product.product.title}
-                          className={`object-contain rounded-md bg-gray-100 p-1 ${
-                            product?.available === false && "grayscale"
-                          }`}
-                          fill
-                        />
-                      </div>
-                      <div>
-                        <h3
-                          className={`text-sm font-medium ${
-                            product?.available === false
-                              ? "text-gray-500"
-                              : "text-gray-900"
-                          }`}
-                        >
-                          {product?.product?.title}
-                          {product?.available === false && " - Not Available"}
-                        </h3>
-                        <p className="text-sm text-gray-500 mt-1">
-                          {formatCurrency(product?.price, "GHS")}
-                          {product?.weight && (
-                            <span className="text-xs text-gray-400 ml-1">
-                              {` / ${
-                                product?.weight < 1
-                                  ? product?.weight * 1000
-                                  : product?.weight
-                              }${product?.unit}`}
-                            </span>
-                          )}
-                        </p>
-                      </div>
-                    </div>
-                    {/* Modified quantity section for mobile */}
-                    <div className="mt-4 sm:mt-0">
-                      <div className="flex justify-between sm:block">
-                        <p className="text-sm text-gray-900 sm:mb-1">
-                          Qty: {product?.quantity}
-                        </p>
-                        <p className="text-sm font-medium text-gray-900">
-                          {formatCurrency(
-                            parseFloat(product?.quantityTotal),
-                            "GHS"
-                          )}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Order Total Summary */}
-            <div className="mt-6 border-t border-gray-200 pt-4 space-y-3">
-              <div className="flex justify-between">
-                <span className="text-sm text-gray-600">Subtotal</span>
-                <span className="text-sm font-medium">
-                  {formatCurrency(orderDetails?.total, "GHS")}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-sm text-gray-600">Delivery Fee</span>
-                <span className="text-sm font-medium">
-                  {formatCurrency(orderDetails?.deliveryFee, "GHS")}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span
-                  className={`text-sm font-medium ${
-                    orderDetails?.creditAppliedTotal >= 0
-                      ? "text-emerald-600"
-                      : "text-red-600"
-                  }`}
-                >
-                  {orderDetails?.creditAppliedTotal >= 0
-                    ? "Credit Balance"
-                    : "Balance Due"}
-                </span>
-                <span
-                  className={`text-sm font-medium ${
-                    orderDetails?.creditAppliedTotal >= 0
-                      ? "text-emerald-600"
-                      : "text-red-600"
-                  }`}
-                >
-                  {formatCurrency(
-                    Math.abs(orderDetails?.creditAppliedTotal),
-                    "GHS"
-                  )}
-                </span>
-              </div>
-              <div className="flex justify-between border-t border-gray-200 pt-2">
-                <span className="text-base font-semibold text-gray-900">
-                  Total
-                </span>
-                <span className="text-base font-semibold text-gray-900">
-                  {formatCurrency(orderTotal, "GHS")}
-                </span>
-              </div>
-              <div className="flex justify-between rounded-md">
-                <span className="text-base font-semibold text-red-600">
-                  Total Due
-                </span>
-                <span className="text-base font-semibold text-red-600">
-                  {formatCurrency(orderDetails?.updatedOrderTotal, "GHS")}
-                </span>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    </div>
+function imageList(value: unknown): CustomerOrderImage[] {
+  if (!Array.isArray(value)) return []
+  return value.filter(
+    (image): image is CustomerOrderImage =>
+      typeof image === "object" &&
+      image !== null &&
+      typeof (image as { url?: unknown }).url === "string",
   )
 }
 
-export default OrderDetailPage
+export default async function OrderDetailPage({
+  params,
+}: {
+  params: Promise<{ orderNumber: string }>
+}) {
+  const { orderNumber: encodedOrderNumber } = await params
+  const orderNumber = decodeURIComponent(encodedOrderNumber).trim()
+  const session = await auth()
+  const email = session?.user?.email?.trim()
+
+  if (!email) {
+    redirect(
+      `/sign-in?callbackUrl=${encodeURIComponent(`/account/order-history/${orderNumber}`)}`,
+    )
+  }
+
+  const actor = await prisma.user.findUnique({
+    where: { email },
+    select: { id: true },
+  })
+  if (!actor) redirect("/sign-in?callbackUrl=/account/order-history")
+
+  const row = await prisma.order.findFirst({
+    where: { orderNumber, userId: actor.id },
+    select: {
+      id: true,
+      orderNumber: true,
+      referenceNumber: true,
+      createdAt: true,
+      status: true,
+      total: true,
+      subtotal: true,
+      deliveryFee: true,
+      creditAppliedTotal: true,
+      balanceDeducted: true,
+      updatedOrderTotal: true,
+      remainingAmount: true,
+      paymentMode: true,
+      paymentAction: true,
+      specialNotes: true,
+      deliveryDate: true,
+      shippingAddress: {
+        select: {
+          name: true,
+          region: true,
+          city: true,
+          address: true,
+          phone: true,
+          email: true,
+          deliveryMethod: true,
+        },
+      },
+      products: {
+        select: {
+          id: true,
+          productId: true,
+          price: true,
+          weight: true,
+          unit: true,
+          quantity: true,
+          quantityTotal: true,
+          available: true,
+          product: {
+            select: {
+              title: true,
+              slug: true,
+              imageUrl: true,
+              images: true,
+              quantity: true,
+              price: true,
+              variants: {
+                select: {
+                  id: true,
+                  price: true,
+                  discountedPrice: true,
+                  weight: true,
+                  unit: true,
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  })
+
+  if (!row) notFound()
+
+  const merchandiseTotal = row.total ?? row.subtotal ?? 0
+  const deliveryFee = row.deliveryFee ?? 0
+  const grandTotal = merchandiseTotal + deliveryFee
+  const taxRate = await TaxService.getCurrentTaxRate()
+  const paystackPublicKey = getPaystackPublicKey()
+  const order: CustomerOrderDetail = {
+    id: row.id,
+    orderNumber: row.orderNumber,
+    referenceNumber: row.referenceNumber,
+    createdAt: row.createdAt.toISOString(),
+    status: row.status ?? "processing",
+    total: merchandiseTotal,
+    deliveryFee,
+    creditAppliedTotal: row.creditAppliedTotal ?? 0,
+    balanceDeducted: row.balanceDeducted ?? 0,
+    updatedOrderTotal:
+      row.updatedOrderTotal ?? row.remainingAmount ?? grandTotal,
+    paymentMode: row.paymentMode ?? "unknown",
+    paymentAction: row.paymentAction ?? "pending",
+    specialNotes: row.specialNotes ?? "",
+    deliveryDate: row.deliveryDate ?? "",
+    shippingAddress: {
+      name: row.shippingAddress?.name ?? "Customer",
+      region: row.shippingAddress?.region ?? "",
+      city: row.shippingAddress?.city ?? "",
+      address: row.shippingAddress?.address ?? "Not provided",
+      phone: row.shippingAddress?.phone ?? "",
+      email: row.shippingAddress?.email ?? email,
+      deliveryMethod: row.shippingAddress?.deliveryMethod ?? "",
+    },
+    products: row.products.map((item) => {
+      const matchingVariants = item.product.variants.filter(
+        (variant) =>
+          variant.weight === item.weight && variant.unit === item.unit,
+      )
+      const matchedVariant = matchingVariants.sort((left, right) => {
+        const leftPrice = TaxService.calculatePriceWithRate(
+          left.discountedPrice ?? left.price,
+          taxRate,
+        )
+        const rightPrice = TaxService.calculatePriceWithRate(
+          right.discountedPrice ?? right.price,
+          taxRate,
+        )
+        return (
+          Math.abs(leftPrice - (item.price ?? 0)) -
+          Math.abs(rightPrice - (item.price ?? 0))
+        )
+      })[0]
+
+      return {
+        id: item.id,
+        productId: item.productId,
+        variantId: matchedVariant?.id ?? null,
+        price: item.price ?? 0,
+        weight: item.weight,
+        unit: item.unit,
+        quantity: item.quantity,
+        quantityTotal: item.quantityTotal,
+        available: item.available !== false,
+        product: {
+          title: item.product.title,
+          slug: item.product.slug,
+          imageUrl: item.product.imageUrl,
+          images: imageList(item.product.images),
+          stock: item.product.quantity + item.quantity,
+          variants:
+            item.product.variants.length > 0
+              ? item.product.variants.map((variant) => ({
+                  id: variant.id,
+                  price: TaxService.calculatePriceWithRate(
+                    variant.discountedPrice ?? variant.price,
+                    taxRate,
+                  ),
+                  weight: variant.weight,
+                  unit: variant.unit,
+                }))
+              : item.product.price == null
+                ? []
+                : [
+                    {
+                      id: "base",
+                      price: TaxService.calculatePriceWithRate(
+                        item.product.price,
+                        taxRate,
+                      ),
+                      weight: item.weight,
+                      unit: item.unit,
+                    },
+                  ],
+        },
+      }
+    }),
+  }
+
+  const balanceSnapshot = order.creditAppliedTotal
+  const accountAdjustment =
+    balanceSnapshot < 0 ? Math.abs(balanceSnapshot) : order.balanceDeducted
+  const canModify =
+    order.status === "processing" && order.paymentAction !== "paid"
+
+  return (
+    <main className="min-h-screen bg-gray-50 px-4 py-8 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-5xl space-y-6">
+        <Link
+          href="/account/order-history"
+          className="inline-flex text-sm font-medium text-sowgren_Color hover:underline"
+        >
+          ← Back to order history
+        </Link>
+
+        <section className="overflow-hidden rounded-xl bg-white">
+          <div className="border-b border-gray-200 p-5 sm:p-6">
+            <h1 className="text-2xl font-bold text-gray-900">
+              Order #{order.orderNumber}
+            </h1>
+            <p className="mt-1 text-sm text-gray-500">
+              Placed on{" "}
+              {new Intl.DateTimeFormat("en-GH", {
+                dateStyle: "long",
+                timeStyle: "short",
+              }).format(new Date(order.createdAt))}
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-5 p-5 sm:grid-cols-4 sm:p-6">
+            <div>
+              <p className="text-sm text-gray-500">Status</p>
+              <Badge
+                className="mt-1"
+                variant={
+                  order.status === "cancelled" ? "destructive" : "outline"
+                }
+              >
+                {titleCase(order.status)}
+              </Badge>
+            </div>
+            <div>
+              <p className="text-sm text-gray-500">Delivery</p>
+              <p className="mt-1 text-sm font-medium text-gray-900">
+                {formatDeliveryMethod(order.shippingAddress.deliveryMethod)}
+              </p>
+            </div>
+            <div>
+              <p className="text-sm text-gray-500">Order total</p>
+              <p className="mt-1 text-sm font-medium text-gray-900">
+                {formatCurrency(grandTotal, "GHS")}
+              </p>
+            </div>
+            <div>
+              <p className="text-sm text-gray-500">Payment</p>
+              <p
+                className={`mt-1 text-sm font-medium capitalize ${
+                  order.paymentAction === "paid"
+                    ? "text-emerald-700"
+                    : "text-amber-700"
+                }`}
+              >
+                {order.paymentAction === "paid"
+                  ? `Paid (${order.paymentMode})`
+                  : "Pending"}
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Card className="border-0 shadow-none">
+            <CardHeader>
+              <CardTitle className="text-lg">Delivery address</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-1 text-sm text-gray-600">
+              <p className="font-medium text-gray-900">
+                {capitalizeName(order.shippingAddress.name)}
+              </p>
+              <p>{order.shippingAddress.address}</p>
+              <p>
+                {[order.shippingAddress.city, order.shippingAddress.region]
+                  .filter(Boolean)
+                  .join(", ")}
+              </p>
+              {order.shippingAddress.phone && (
+                <p>{order.shippingAddress.phone}</p>
+              )}
+              {order.shippingAddress.email && (
+                <p>{order.shippingAddress.email}</p>
+              )}
+              <EditNotesDialog order={order} />
+            </CardContent>
+          </Card>
+
+          <Card className="border-0 shadow-none">
+            <CardHeader>
+              <CardTitle className="text-lg">Order summary</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <SummaryRow
+                label="Subtotal"
+                value={formatCurrency(order.total, "GHS")}
+              />
+              <SummaryRow
+                label="Delivery fee"
+                value={formatCurrency(order.deliveryFee, "GHS")}
+              />
+              {accountAdjustment !== 0 && (
+                <SummaryRow
+                  label={balanceSnapshot > 0 ? "Credit applied" : "Debit balance"}
+                  value={formatCurrency(accountAdjustment, "GHS")}
+                  className={
+                    balanceSnapshot > 0 ? "text-emerald-700" : "text-red-700"
+                  }
+                />
+              )}
+              <SummaryRow
+                label="Total"
+                value={formatCurrency(grandTotal, "GHS")}
+                strong
+              />
+              {order.paymentAction !== "paid" &&
+                order.updatedOrderTotal > 0 && (
+                  <SummaryRow
+                    label="Total due"
+                    value={formatCurrency(order.updatedOrderTotal, "GHS")}
+                    className="text-red-700"
+                    strong
+                  />
+                )}
+            </CardContent>
+          </Card>
+        </div>
+
+        <section className="flex flex-col gap-4 rounded-xl border border-gray-200 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-semibold text-gray-900">Order actions</h2>
+            <p className="mt-1 text-sm text-gray-500">
+              {canModify
+                ? "You can update products, delivery, notes or cancel while the order is processing."
+                : "Order details are locked after confirmation or payment."}
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:flex">
+            <PaystackPayNow order={order} publicKey={paystackPublicKey} />
+            <EditOrderProductsDialog order={order} />
+            <ChangeDeliveryMethodDialog order={order} />
+            <CancelCustomerOrderDialog order={order} />
+          </div>
+        </section>
+
+        <Card className="border-0 shadow-none">
+          <CardHeader>
+            <CardTitle className="text-lg">
+              Order items ({order.products.length})
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {order.products.map((item) => {
+              const image = item.product.images[0]?.url || item.product.imageUrl
+              const lineTotal = item.price * item.quantity
+              const content = (
+                <div
+                  className={`flex gap-4 ${!item.available ? "opacity-60" : ""}`}
+                >
+                  <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-lg bg-gray-50">
+                    <Image
+                      src={image}
+                      alt={item.product.title}
+                      fill
+                      sizes="80px"
+                      className="object-contain p-1"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="font-medium text-gray-900">
+                      {item.product.title}
+                      {!item.available && " — unavailable"}
+                    </h3>
+                    <p className="mt-1 text-sm text-gray-500">
+                      {formatCurrency(item.price, "GHS")}
+                      {item.weight !== null &&
+                        ` / ${item.weight}${item.unit ?? ""}`}
+                    </p>
+                    <p className="mt-2 text-sm text-gray-600">
+                      Quantity: {item.quantity}
+                    </p>
+                  </div>
+                  <p className="shrink-0 text-sm font-semibold text-gray-900">
+                    {formatCurrency(lineTotal, "GHS")}
+                  </p>
+                </div>
+              )
+              return (
+                <div
+                  key={item.id}
+                  className="rounded-lg border border-gray-200 p-4"
+                >
+                  {item.product.slug ? (
+                    <Link href={`/products/${item.product.slug}`}>
+                      {content}
+                    </Link>
+                  ) : (
+                    content
+                  )}
+                </div>
+              )
+            })}
+          </CardContent>
+        </Card>
+      </div>
+    </main>
+  )
+}
+
+function SummaryRow({
+  label,
+  value,
+  className = "",
+  strong = false,
+}: {
+  label: string
+  value: string
+  className?: string
+  strong?: boolean
+}) {
+  return (
+    <div
+      className={`flex justify-between border-t border-gray-100 pt-3 first:border-0 first:pt-0 ${className}`}
+    >
+      <span className={strong ? "font-semibold" : "text-sm"}>{label}</span>
+      <span className={strong ? "font-semibold" : "text-sm font-medium"}>
+        {value}
+      </span>
+    </div>
+  )
+}

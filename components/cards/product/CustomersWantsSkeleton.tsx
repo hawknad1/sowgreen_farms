@@ -16,8 +16,8 @@ const CustomersWantsSkeleton = ({ message }: { message?: string }) => {
           <div className="flex gap-4">
             {/* Create an array of 4 skeletons to show as placeholders */}
             {[...Array(4)].map((_, index) => (
-              <div key={index} className="w-[240px] space-y-3">
-                <Skeleton className="h-48 w-full rounded-lg" />
+              <div key={index} className="w-[280px] space-y-3">
+                <Skeleton className="aspect-[4/3] w-full rounded-[22px]" />
                 <div className="space-y-2">
                   <Skeleton className="h-4 w-3/4" />
                   <Skeleton className="h-4 w-1/2" />

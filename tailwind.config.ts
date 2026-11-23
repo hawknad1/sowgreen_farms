@@ -1,4 +1,10 @@
 import type { Config } from "tailwindcss"
+import daisyui from "daisyui"
+import scrollbar from "tailwind-scrollbar"
+// The package exports a default ESM plugin, but its bundled declaration still uses `export =`.
+// @ts-expect-error The runtime export is correctly described by package.json.
+import scrollbarHide from "tailwind-scrollbar-hide"
+import animate from "tailwindcss-animate"
 
 const config = {
   darkMode: ["class"],
@@ -94,10 +100,10 @@ const config = {
     },
   },
   plugins: [
-    require("tailwindcss-animate"),
-    require("tailwind-scrollbar-hide"),
-    require("tailwind-scrollbar"),
-    require("daisyui"),
+    animate,
+    scrollbarHide,
+    scrollbar,
+    daisyui,
   ],
 } satisfies Config
 

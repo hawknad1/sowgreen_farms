@@ -5,10 +5,8 @@ import { TaxService } from "@/lib/serviceCharge"
 import { Product } from "@/types"
 import { NextRequest, NextResponse } from "next/server"
 
-export async function GET(
-  req: NextRequest,
-  { params }: { params: { slug: string } }
-) {
+export async function GET(req: NextRequest, props: { params: Promise<{ slug: string }> }) {
+  const params = await props.params
   try {
     const slug = params.slug
     const product = await prisma.product.findUnique({
@@ -41,10 +39,8 @@ export async function GET(
   }
 }
 
-export async function DELETE(
-  req: NextRequest,
-  { params }: { params: { slug: string } }
-) {
+export async function DELETE(req: NextRequest, props: { params: Promise<{ slug: string }> }) {
+  const params = await props.params
   try {
     const session = await auth()
     if (!session) {
@@ -83,10 +79,8 @@ export async function DELETE(
   }
 }
 
-export async function PUT(
-  request: NextRequest,
-  { params }: { params: { slug: string } }
-) {
+export async function PUT(request: NextRequest, props: { params: Promise<{ slug: string }> }) {
+  const params = await props.params
   try {
     const session = await auth()
     if (!session?.user) {

@@ -1,78 +1,70 @@
-import { useUserListStore } from "@/store"
-import { Order } from "@/types"
-import React from "react"
+"use client"
+
+import type { OrderHistoryItem } from "@/types/order-history"
+import type { CustomerOrderDetail } from "@/types/customer-order-detail"
+import PaystackButton, {
+  PaystackTransaction,
+} from "@/components/paystackButton"
+import React, { useRef, useState } from "react"
 import toast from "react-hot-toast"
-import { PaystackButton } from "react-paystack"
+import { useRouter } from "next/navigation"
+import { Loader2 } from "lucide-react"
 
 interface OrderProps {
-  order: Order
-  updatedBalance?: number
+  order: CustomerOrderDetail | OrderHistoryItem
+  publicKey: string
   disablePayNow?: boolean
 }
 
 const PaystackPayNow = ({
   order,
-  updatedBalance,
+  publicKey,
   disablePayNow,
 }: OrderProps) => {
-  const { setBalance } = useUserListStore()
+  const router = useRouter()
+  const [isProcessing, setIsProcessing] = useState(false)
+  const [isPaid, setIsPaid] = useState(order.paymentAction === "paid")
+  const reference = useRef(
+    `SG-${order.orderNumber}-${Date.now().toString(36)}`,
+  ).current
+
   const handlePaystackSuccessAction = async (
-    reference: any,
-    orderId: string
+    reference: PaystackTransaction,
+    orderId: string,
   ) => {
     try {
-      // First POST request to verify the transaction
-      const payRes = await fetch(`/api/verify-transaction`, {
+      const payRes = await fetch(`/api/orders/${orderId}/payment`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reference: reference.reference }),
       })
 
-      if (!payRes.ok) throw new Error("Transaction verification failed")
+      if (!payRes.ok) {
+        const payload = await payRes.json().catch(() => ({}))
+        throw new Error(
+          payload.error || payload.message || "Transaction verification failed",
+        )
+      }
 
-      // Parse the response from the first POST request
-      const payData = await payRes.json()
-
-      // Second PUT request to update the order
-      const res = await fetch(`/api/orders/${orderId}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          paymentAction: "paid",
-          referenceNumber: reference.reference,
-          cardType: payData.cardType,
-          last4Digits: payData.last4Digits,
-          paymentMode: payData.paymentMode, // Include additional fields if needed
-        }),
-      })
-
-      if (!res.ok) throw new Error("Payment update failed")
-
-      await fetch("/api/balance", {
-        method: "PUT",
-        headers: { "Content-type": "application/json" },
-        body: JSON.stringify({
-          email: order?.shippingAddress?.email,
-          updatedBalance,
-          phone: order?.shippingAddress?.phone,
-        }),
-      })
-
-      setBalance(updatedBalance)
-
-      // Notify success
+      setIsPaid(true)
       toast.success("Payment was successful!")
-      window.location.reload()
+      router.refresh()
     } catch (error) {
-      console.error(error)
-      toast.error("Failed to update payment status")
+      setIsProcessing(false)
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Failed to update payment status",
+      )
     }
   }
 
-  const generatePaystackConfig = (order: Order) => ({
-    reference: new Date().getTime().toString(),
+  const generatePaystackConfig = (
+    order: CustomerOrderDetail | OrderHistoryItem,
+  ) => ({
+    reference,
     email: order?.shippingAddress?.email || "",
-    amount: Math.round(order?.updatedOrderTotal * 100),
+    amount: Math.round(Math.max(0, order?.updatedOrderTotal ?? 0) * 100),
     currency: "GHS",
     metadata: {
       custom_fields: [
@@ -88,24 +80,44 @@ const PaystackPayNow = ({
         },
       ],
     },
-    publicKey: process.env.PAYSTACK_PUBLIC_TEST_KEY || "",
+    publicKey,
     text: "Pay now",
-    onSuccess: (reference?: any) =>
+    onSuccess: (reference: PaystackTransaction) =>
       handlePaystackSuccessAction(reference, order.id),
-    onClose: () => console.log("Payment dialog closed"),
+    onInitiated: () => setIsProcessing(true),
+    onClose: () => setIsProcessing(false),
+    onError: (error: Error) => {
+      setIsProcessing(false)
+      toast.error(error.message)
+    },
   })
 
   return (
     <>
       {order?.paymentMode === "cash" &&
       order?.paymentAction === "pending" &&
-      order?.status === "confirmed" ? (
+      order?.status === "confirmed" &&
+      !isPaid ? (
         <PaystackButton
           {...generatePaystackConfig(order)}
+          disabled={
+            disablePayNow ||
+            isProcessing ||
+            (order.updatedOrderTotal ?? 0) <= 0
+          }
           className={`bg-green-700 text-white w-full font-semibold px-4 py-2 rounded-lg hover:bg-green-600 transition
         `}
-        />
-      ) : order?.paymentAction === "paid" ? (
+        >
+          {isProcessing ? (
+            <span className="flex items-center justify-center gap-2">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Verifying payment…
+            </span>
+          ) : (
+            "Pay now"
+          )}
+        </PaystackButton>
+      ) : isPaid || order?.paymentAction === "paid" ? (
         <p className="bg-emerald-500/15 text-emerald-500 text-base font-medium w-fit flex items-center px-4 rounded-md">
           Paid
         </p>

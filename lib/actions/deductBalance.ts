@@ -1,6 +1,10 @@
+function currency(value: number) {
+  return Math.round((value + Number.EPSILON) * 100) / 100
+}
+
 export function deductBalance(
-  balance: number,
-  orderTotal: number
+  balance: number | null | undefined,
+  orderTotal: number,
 ): {
   updatedBalance: number
   updatedOrderTotal: number
@@ -8,51 +12,32 @@ export function deductBalance(
   proceedToPaystack: boolean
   deductedBalance: number
 } {
-  // Ensure that balance and orderTotal are fixed to 2 decimal places
-  balance = parseFloat(balance?.toFixed(2))
-  orderTotal = parseFloat(orderTotal?.toFixed(2))
+  const safeBalance = Number.isFinite(balance) ? currency(balance as number) : 0
+  const safeOrderTotal = Number.isFinite(orderTotal)
+    ? Math.max(0, currency(orderTotal))
+    : 0
 
-  let updatedBalance = balance
-  let remainingAmount = orderTotal
-  let proceedToPaystack = false
-  let updatedOrderTotal = orderTotal
-  let deductedBalance = balance
-
-  // Case 1: Balance covers the entire order
-  if (updatedBalance >= orderTotal) {
-    updatedBalance = parseFloat((updatedBalance - orderTotal).toFixed(2))
-    remainingAmount = 0
-    updatedOrderTotal = 0
-    deductedBalance = updatedBalance
-  }
-  // Case 2: Balance covers part of the order
-  else if (updatedBalance >= 0.1 && updatedBalance < orderTotal) {
-    remainingAmount = parseFloat((orderTotal - updatedBalance).toFixed(2))
-    updatedBalance = 0
-    proceedToPaystack = true
-    updatedOrderTotal = remainingAmount
-    deductedBalance = updatedBalance
+  if (safeBalance > 0) {
+    const deductedBalance = Math.min(safeBalance, safeOrderTotal)
+    const updatedBalance = currency(safeBalance - deductedBalance)
+    const remainingAmount = currency(safeOrderTotal - deductedBalance)
+    return {
+      updatedBalance,
+      updatedOrderTotal: remainingAmount,
+      remainingAmount,
+      proceedToPaystack: remainingAmount > 0,
+      deductedBalance,
+    }
   }
 
-  // If balance is negative, convert it to positive and add to the order total
-  else if (balance < 0) {
-    updatedBalance = 0
-    updatedOrderTotal = parseFloat((orderTotal + Math.abs(balance)).toFixed(2))
-  }
-
-  // Case 3: No balance available
-  else {
-    proceedToPaystack = true
-    remainingAmount = 0
-    // remainingAmount = orderTotal
-    // deductedBalance = balance
-  }
-
+  const remainingAmount = currency(
+    safeOrderTotal + (safeBalance < 0 ? Math.abs(safeBalance) : 0),
+  )
   return {
-    updatedBalance,
-    updatedOrderTotal,
+    updatedBalance: 0,
+    updatedOrderTotal: remainingAmount,
     remainingAmount,
-    proceedToPaystack,
-    deductedBalance,
+    proceedToPaystack: remainingAmount > 0,
+    deductedBalance: 0,
   }
 }

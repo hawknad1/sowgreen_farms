@@ -50,6 +50,7 @@
 
 "use client"
 import React, { useState, useEffect } from "react"
+import Image from "next/image"
 
 const Testimonials = () => {
   const testimonials = [
@@ -84,7 +85,7 @@ const Testimonials = () => {
   }, [maxIndex])
 
   const getAvatarUrl = (name: any) => {
-    return `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}&backgroundColor=10b981`
+    return `https://api.dicebear.com/7.x/avataaars/png?seed=${encodeURIComponent(name)}&backgroundColor=10b981&size=128`
   }
 
   return (
@@ -116,9 +117,11 @@ const Testimonials = () => {
                           >
                             <div className="flex items-start gap-4">
                               <div className="flex-shrink-0">
-                                <img
+                                <Image
                                   src={getAvatarUrl(testimonial.name)}
                                   alt={testimonial.name}
+                                  width={64}
+                                  height={64}
                                   className="w-16 h-16 rounded-full ring-2 ring-emerald-100"
                                 />
                               </div>

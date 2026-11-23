@@ -12,30 +12,25 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { toast } from "react-hot-toast"
-import { Order } from "@/types"
-import { AlertDestructive } from "@/components/alerts/AlertDestructive"
+import type { CustomerOrderDetail } from "@/types/customer-order-detail"
+import { useRouter } from "next/navigation"
 
 interface Props {
-  order: Order
+  order: CustomerOrderDetail
   children?: React.ReactNode
   className?: string
 }
 
 const CancelCustomerOrderDialog = ({ order, className }: Props) => {
+  const router = useRouter()
   const [isCancelling, setIsCancelling] = useState(false)
   const [isOpen, setIsOpen] = useState(false)
 
   const handleCancel = async () => {
     setIsCancelling(true)
     try {
-      const res = await fetch(`/api/orders/${order?.id}`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          status: "cancelled", // Include the updated status
-        }),
+      const res = await fetch(`/api/orders/${order.id}/cancel`, {
+        method: "POST",
       })
 
       if (!res.ok) {
@@ -44,11 +39,13 @@ const CancelCustomerOrderDialog = ({ order, className }: Props) => {
           errorData.message || `Failed to cancel order. Status: ${res.status}`
         )
       }
-      window.location.reload()
       setIsOpen(false)
-      toast.success("Order canceled successfully!")
-    } catch (error: any) {
-      toast.error(error.message || "Error cancelling order.")
+      toast.success("Order cancelled successfully")
+      router.refresh()
+    } catch (error: unknown) {
+      toast.error(
+        error instanceof Error ? error.message : "Error cancelling order.",
+      )
       console.error("Cancel order error:", error)
     } finally {
       setIsCancelling(false)
@@ -56,9 +53,7 @@ const CancelCustomerOrderDialog = ({ order, className }: Props) => {
   }
 
   const buttonDisabled =
-    order?.status === "cancelled" ||
-    order?.status === "delivered" ||
-    order?.paymentAction === "paid"
+    order.status !== "processing" || order.paymentAction === "paid"
 
   return (
     <Dialog open={isOpen} onOpenChange={setIsOpen}>
@@ -66,37 +61,22 @@ const CancelCustomerOrderDialog = ({ order, className }: Props) => {
         <Button
           disabled={buttonDisabled}
           variant="destructive"
-          className={`font-semibold text-xs lg:text-sm w-full hover:bg-red-600 ${className} shadow-sm border border-neutral-200 ${
-            order?.status === "confirmed" && "bg-red-500/70 hover:bg-red-500/50"
-          }`}
+          className={`w-full border border-neutral-200 text-xs font-semibold shadow-sm hover:bg-red-600 lg:text-sm ${className ?? ""}`}
         >
           Cancel
         </Button>
       </DialogTrigger>
 
-      <DialogContent
-        className={` ${
-          order?.status === "confirmed"
-            ? "max-w-2xl h-fit p-1 rounded-lg"
-            : "max-w-2xl h-fit flex flex-col py-3 scrollbar-hide overflow-y-scroll rounded-lg"
-        }`}
-      >
-        {order?.status === "confirmed" ? (
-          <AlertDestructive
-            message="Your order is being confirmed and cannot be modified at this moment. 
-            "
-          />
-        ) : (
-          <>
+      <DialogContent className="h-fit max-w-md rounded-lg">
             <DialogHeader>
-              <DialogTitle>{`Cancel Order No. ${order?.orderNumber}`}</DialogTitle>
+              <DialogTitle>{`Cancel order ${order.orderNumber}`}</DialogTitle>
               <DialogDescription>
                 Are you sure you want to cancel this order?
               </DialogDescription>
             </DialogHeader>
             <DialogFooter className="flex flex-col gap-y-3 md:inline-flex">
               <Button variant="outline" onClick={() => setIsOpen(false)}>
-                Cancel
+                Keep order
               </Button>
               <Button
                 variant="destructive"
@@ -110,8 +90,6 @@ const CancelCustomerOrderDialog = ({ order, className }: Props) => {
                 )}
               </Button>
             </DialogFooter>
-          </>
-        )}
       </DialogContent>
     </Dialog>
   )

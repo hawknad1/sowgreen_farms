@@ -4,17 +4,19 @@ import { auth } from "@/auth"
 import prisma from "@/lib/prismadb"
 import twilioClient from "@/lib/twilio/twilio"
 import { NextResponse } from "next/server"
-import twilio from "twilio"
-
-// const accountSid = process.env.TWILIO_ACCOUNT_SID!
-// const authToken = process.env.TWILIO_AUTH_TOKEN!
-// const client = twilio(accountSid, authToken)
 
 const contentSid = process.env.TWILIO_SOWGREEN_GREETINGS_TEMPLATE_SID
-const whatsappNumber = process.env.TWILIO_WHATSAPP_SENDER!
+const whatsappNumber = process.env.TWILIO_WHATSAPP_SENDER
 
 export async function POST(req: Request) {
   try {
+    if (!twilioClient || !whatsappNumber || !contentSid) {
+      return NextResponse.json(
+        { error: "WhatsApp messaging is not configured" },
+        { status: 503 }
+      )
+    }
+
     const session = await auth()
     const { to, name } = await req.json()
 

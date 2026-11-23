@@ -82,7 +82,7 @@ export function AlertDestructive({
       setError(null)
 
       try {
-        const response = await fetch(`${baseUrl}/api/management/staff`)
+        const response = await fetch(`${baseUrl ?? ""}/api/management/staff`)
 
         if (!response.ok) {
           throw new Error("Failed to fetch staff data")
@@ -113,7 +113,7 @@ export function AlertDestructive({
     }
 
     fetchSupportStaff()
-  }, [admin])
+  }, [admin, baseUrl])
 
   return (
     <Alert variant="destructive" className="bg-red-500/15">

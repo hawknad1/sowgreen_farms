@@ -1,10 +1,9 @@
 "use client"
 import { useRouter } from "next/navigation"
-import React, { useEffect, useState } from "react"
+import React, { useEffect, useRef, useState } from "react"
 import { useCartStore, useDeliveryStore, useOrderDataStore } from "@/store"
 import CartDisplay from "./CartDisplay"
 import { formatCurrency } from "@/lib/utils"
-import { PaymentInfo, VariantCartItem } from "@/types"
 import { generateOrderNumber } from "@/lib/actions/whatsAppMessages/generateOrderNumber"
 import { DeliveryMethod } from "./InfoCard"
 import { useSession } from "next-auth/react"
@@ -727,7 +726,6 @@ const ConfirmOrderPage = () => {
   const setOrdersData = useOrderDataStore((state) => state.setOrdersData)
   const { cartTotal, cart } = useCartStore()
   const clearCart = useCartStore((state) => state.clearCart)
-  const [result, setResult] = useState<PaymentInfo>(null)
   const deliveryFee = useDeliveryStore((state) => state.deliveryFee)
   const [isConfirming, setIsConfirming] = useState(false)
   const [isLoadingUser, setIsLoadingUser] = useState(true)
@@ -735,6 +733,8 @@ const ConfirmOrderPage = () => {
   const router = useRouter()
   const session = useSession()
   const user = session?.data?.user
+  const orderNumber = useRef(generateOrderNumber()).current
+  const orderCommittedRef = useRef(false)
 
   useEffect(() => {
     // Retrieve data from sessionStorage
@@ -747,8 +747,8 @@ const ConfirmOrderPage = () => {
     try {
       const parsedData = JSON.parse(checkoutData)
       setFormData(parsedData)
-    } catch (error) {
-      console.error("Error parsing checkout data:", error)
+    } catch {
+      sessionStorage.removeItem("checkoutData")
       router.push("/checkout")
     }
   }, [router])
@@ -761,7 +761,7 @@ const ConfirmOrderPage = () => {
 
     const fetchUser = async () => {
       try {
-        const res = await fetch(`/api/user/${user.email}`, {
+        const res = await fetch("/api/account/balance", {
           method: "GET",
           cache: "no-store",
         })
@@ -770,8 +770,7 @@ const ConfirmOrderPage = () => {
         }
         const userData = await res.json()
         setActiveUser(userData)
-      } catch (error) {
-        console.error("Error fetching user:", error)
+      } catch {
         toast.error("Failed to load user information")
       } finally {
         setIsLoadingUser(false)
@@ -780,6 +779,17 @@ const ConfirmOrderPage = () => {
 
     fetchUser()
   }, [user?.email])
+
+  useEffect(() => {
+    if (
+      formData &&
+      !isLoadingUser &&
+      cart.length === 0 &&
+      !orderCommittedRef.current
+    ) {
+      router.replace("/basket")
+    }
+  }, [cart.length, formData, isLoadingUser, router])
 
   if (!formData || isLoadingUser) {
     return (
@@ -792,24 +802,35 @@ const ConfirmOrderPage = () => {
     )
   }
 
-  let total = cartTotal
-  let conbinedTotal = total + deliveryFee
-  const balance = activeUser?.user?.balance
+  if (cart.length === 0) {
+    return null
+  }
+
+  const total = cartTotal
+  const combinedTotal = total + deliveryFee
+  const balance = activeUser?.user?.balance ?? 0
 
   const formattedSubtotal = formatCurrency(cartTotal, "GHS")
   const formattedDelivery = formatCurrency(deliveryFee, "GHS")
   const formattedTotal = formatCurrency(total, "GHS")
 
-  const { deliveryDate, ...newFormData } = formData
+  const { deliveryDate, unknownCity, customCity, ...sanitizedFormData } =
+    formData
   const whatsappOptIn = formData.whatsappOptIn
+
+  /** Matches checkout: form uses `unknownCity`; session payload may also set `customCity`. */
+  const enteredCityForUnknown = (
+    (unknownCity ?? customCity ?? "") as string
+  ).trim()
+
+  const isUnknownLocation =
+    formData.city === "Unknown Location" ||
+    Boolean(formData.city?.includes("Unknown Location"))
 
   // Helper function to get the correct city value
   const getActualCity = () => {
-    if (
-      formData.city === "Unknown Location" ||
-      formData.city?.includes("Unknown Location")
-    ) {
-      return formData.unknownCity || formData.city
+    if (isUnknownLocation) {
+      return enteredCityForUnknown || formData.city
     }
     return formData.city
   }
@@ -818,21 +839,13 @@ const ConfirmOrderPage = () => {
 
   const shippingInfo = {
     deliveryDate,
-    ...formData,
-    city: actualCity, // Use the actual city
+    ...sanitizedFormData,
+    city: actualCity,
+    ...(isUnknownLocation && enteredCityForUnknown
+      ? { unknownCity: enteredCityForUnknown }
+      : {}),
     whatsappOptIn,
     deliveryMethod: formData.deliveryMethod.split("-")[0],
-  }
-
-  const { deliveryMethod, unknownCity, ...addressData } = formData
-  const cleanDeliveryMethod = deliveryMethod.split("-")[0].trim()
-
-  const addressPayload = {
-    ...addressData,
-    city: actualCity, // Use the actual city here too
-    deliveryDate,
-    whatsappOptIn,
-    deliveryMethod: cleanDeliveryMethod,
   }
 
   const userWhatsappOptIn = {
@@ -842,10 +855,8 @@ const ConfirmOrderPage = () => {
     method: "checkbox",
   }
 
-  const orderNumber = generateOrderNumber()
-
-  const transformCart = (cart: any[]) => {
-    return cart.map((item: VariantCartItem) => ({
+  const transformCart = (items: typeof cart) => {
+    return items.map((item) => ({
       item: {
         price: item.price,
         weight: item.weight,
@@ -864,7 +875,7 @@ const ConfirmOrderPage = () => {
 
   const { updatedOrderTotal, remainingAmount, deductedBalance } = deductBalance(
     balance,
-    conbinedTotal
+    combinedTotal,
   )
 
   const dataProps = {
@@ -879,67 +890,18 @@ const ConfirmOrderPage = () => {
     updatedOrderTotal,
   }
 
-  const config = {
-    reference: new Date().getTime().toString(),
-    email: formData.email,
-    amount: Math.round(remainingAmount * 100),
-    currency: "GHS",
-    metadata: {
-      custom_fields: [
-        {
-          display_name: "Name",
-          variable_name: "name",
-          value: formData.name,
-        },
-        {
-          display_name: "Phone",
-          variable_name: "phone",
-          value: formData.phone,
-        },
-      ],
-    },
-    publicKey: process.env.PAYSTACK_PUBLIC_TEST_KEY as string,
-  }
-
-  async function handlePaystackSuccessAction(reference?: any) {
+  async function handlePaystackSuccessAction(reference?: {
+    status: string
+    reference: string
+  }) {
     setIsConfirming(true)
     const toastId = toast.loading("Processing your order...")
 
     try {
-      let verifyData: PaymentInfo = null
-
       if (
-        reference?.status === "success" &&
-        reference?.reference !== "cash-on-delivery"
+        reference?.reference !== "cash-on-delivery" &&
+        reference?.status !== "success"
       ) {
-        const verifyTransaction = await fetch("/api/verify-transaction", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ reference: reference?.reference }),
-        })
-
-        if (!verifyTransaction.ok) {
-          throw new Error("Failed to verify transaction")
-        }
-
-        const verifiedResponse = await verifyTransaction.json()
-        verifyData = {
-          ...verifiedResponse,
-          paymentAction: "paid",
-        }
-        setResult(verifyData)
-      } else if (reference?.reference === "cash-on-delivery") {
-        verifyData = {
-          status: "success",
-          paymentMode: "cash",
-          paymentAction: "pending",
-          cardType: null,
-          last4Digits: null,
-        }
-        setResult(verifyData)
-      } else {
         throw new Error("Invalid payment reference or status")
       }
 
@@ -951,10 +913,9 @@ const ConfirmOrderPage = () => {
         deliveryFee: deliveryFee,
         specialNotes: shippingInfo.specialNotes,
         referenceNumber: reference?.reference || "cash-on-delivery",
-        cardType: verifyData?.cardType,
-        last4Digits: verifyData?.last4Digits,
-        paymentMode: verifyData?.paymentMode,
-        paymentAction: verifyData?.paymentAction,
+        paymentMode: reference?.reference === "cash-on-delivery" ? "cash" : undefined,
+        paymentAction:
+          reference?.reference === "cash-on-delivery" ? "pending" : undefined,
         total: total,
         subtotal: cartTotal,
         creditAppliedTotal: balance,
@@ -964,34 +925,7 @@ const ConfirmOrderPage = () => {
         remainingAmount,
       }
 
-      setOrdersData(ordersData)
-
-      // Step 1: Save shipping address
-      try {
-        const shippingResponse = await fetch("/api/address", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(addressPayload),
-        })
-
-        if (!shippingResponse.ok) {
-          const errorData = await shippingResponse.json().catch(() => ({}))
-          console.error("Shipping address error:", errorData)
-          console.error("Failed payload was:", addressPayload)
-          throw new Error(
-            errorData.error ||
-              errorData.errors?.[0]?.message ||
-              "Failed to save shipping address"
-          )
-        }
-
-        const shippingResult = await shippingResponse.json()
-      } catch (error: any) {
-        console.error("❌ Shipping address failed:", error.message)
-        throw new Error(`Failed to save shipping address: ${error.message}`)
-      }
-
-      // Step 2: Save order
+      // Save order. This also creates shipping address in /api/orders.
       try {
         const ordersResponse = await fetch("/api/orders", {
           method: "POST",
@@ -1001,68 +935,50 @@ const ConfirmOrderPage = () => {
 
         if (!ordersResponse.ok) {
           const errorData = await ordersResponse.json().catch(() => ({}))
-          console.error("Orders error:", errorData)
-          throw new Error(errorData.error || "Failed to save order")
+          throw new Error(
+            errorData.error || errorData.message || "Failed to save order",
+          )
         }
 
         const orderResult = await ordersResponse.json()
-        // console.log("✅ Order saved:", orderResult)
-      } catch (error: any) {
-        // console.error("❌ Order save failed:", error.message)
-        throw new Error(`Failed to save order: ${error.message}`)
-      }
-
-      // Step 3: Send confirmation email (non-critical)
-      try {
-        const emailResponse = await fetch("/api/send-order-email", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ order: ordersData }),
+        setOrdersData({
+          ...ordersData,
+          orderNumber: orderResult.orderNumber,
+          shippingAddress: {
+            ...shippingInfo,
+            ...orderResult.shippingAddress,
+          },
+          total: orderResult.total,
+          subtotal: orderResult.subtotal,
+          deliveryFee: orderResult.deliveryFee,
+          updatedOrderTotal: orderResult.updatedOrderTotal,
+          remainingAmount: orderResult.remainingAmount,
+          creditAppliedTotal: orderResult.creditAppliedTotal,
+          balanceDeducted: orderResult.balanceDeducted,
+          createdAt: orderResult.createdAt,
         })
-
-        if (emailResponse.ok) {
-          console.log("✅ Confirmation email sent")
-        } else {
-          console.warn("⚠️ Email send failed (non-critical)")
-        }
-      } catch (error: any) {
-        console.warn("⚠️ Email error (non-critical):", error.message)
+      } catch (error) {
+        throw new Error(
+          `Failed to save order: ${
+            error instanceof Error ? error.message : "Please try again"
+          }`,
+        )
       }
 
-      // Success! Clean up and redirect
+      // Prevent the empty-cart guard from winning the successful navigation
+      // race when the persisted basket is cleared.
+      orderCommittedRef.current = true
       sessionStorage.removeItem("checkoutData")
-      clearCart()
-
       toast.success("Order placed successfully!", { id: toastId })
-
-      // Small delay to ensure everything is saved
-      await new Promise((resolve) => setTimeout(resolve, 300))
-
-      // console.log("Redirecting to success page...")
-      router.push("/success/thank-you")
-    } catch (error: any) {
-      console.error("\n=== ORDER PROCESSING FAILED ===")
-      console.error("Error:", error)
-      console.error("Error message:", error?.message)
-      console.error("Error stack:", error?.stack)
-
-      toast.error(`Order failed: ${error?.message || "Please try again"}`, {
+      router.replace("/success/thank-you")
+      clearCart()
+    } catch (error) {
+      toast.error(`Order failed: ${error instanceof Error ? error.message : "Please try again"}`, {
         id: toastId,
       })
     } finally {
       setIsConfirming(false)
     }
-  }
-
-  const handlePaystackCloseAction = () => {
-    toast.info("Payment was cancelled")
-  }
-
-  const componentProps = {
-    ...config,
-    text: "Pay with card",
-    onSuccess: (reference: any) => handlePaystackSuccessAction(reference),
-    onClose: handlePaystackCloseAction,
   }
 
   return (
@@ -1147,15 +1063,12 @@ const ConfirmOrderPage = () => {
                 formattedSubtotal={formattedSubtotal}
                 formattedDelivery={formattedDelivery}
                 deliveryFee={deliveryFee}
-                deductedBalance={deductedBalance}
-                formattedTotal={formattedTotal}
                 updatedOrderTotal={updatedOrderTotal}
                 balance={balance}
                 total={total}
                 isConfirming={isConfirming}
                 router={router}
                 handlePaystackSuccessAction={handlePaystackSuccessAction}
-                remainingAmount={remainingAmount}
               />
             </div>
           </div>
@@ -1217,16 +1130,13 @@ const ConfirmOrderPage = () => {
                 <PaymentConfirmationSection
                   formattedSubtotal={formattedSubtotal}
                   formattedDelivery={formattedDelivery}
-                  deductedBalance={deductedBalance}
                   deliveryFee={deliveryFee}
-                  formattedTotal={formattedTotal}
                   updatedOrderTotal={updatedOrderTotal}
                   balance={balance}
                   total={total}
                   isConfirming={isConfirming}
                   router={router}
                   handlePaystackSuccessAction={handlePaystackSuccessAction}
-                  remainingAmount={remainingAmount}
                 />
               </div>
             </div>

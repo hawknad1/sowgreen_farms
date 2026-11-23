@@ -241,6 +241,10 @@ export const DeliveryMethod: React.FC<DeliveryMethodProps> = ({
 }) => {
   const [pickupOptions, setPickupOptions] = useState<string[]>([])
   const [wednesday, saturday] = getUpcomingDeliveryDates()
+  const showPickupLocationError =
+    selectedDeliveryMethod === "schedule-pickup" &&
+    !selectedPickupOption &&
+    (form.formState.isSubmitted || Boolean(form.formState.errors.deliveryMethod))
 
   // Fetch available pickup options
   useEffect(() => {
@@ -265,17 +269,20 @@ export const DeliveryMethod: React.FC<DeliveryMethodProps> = ({
     fetchPickupOptions()
   }, [])
 
-  // Validate pickup option when "Schedule Pickup" is selected
-  // useEffect(() => {
-  //   if (selectedDeliveryMethod === "schedule-pickup" && !selectedPickupOption) {
-  //     form.setError("deliveryMethod", {
-  //       type: "manual",
-  //       message: "Please select a pickup option.",
-  //     })
-  //   } else {
-  //     form.clearErrors("deliveryMethod")
-  //   }
-  // }, [selectedDeliveryMethod, selectedPickupOption, form])
+  // Validate pickup option when "Schedule Pickup" is selected.
+  useEffect(() => {
+    if (selectedDeliveryMethod === "schedule-pickup" && !selectedPickupOption) {
+      form.setError("deliveryMethod", {
+        type: "manual",
+        message: "Please select a pickup location.",
+      })
+      return
+    }
+
+    if (form.getFieldState("deliveryMethod").error) {
+      form.clearErrors("deliveryMethod")
+    }
+  }, [selectedDeliveryMethod, selectedPickupOption, form])
 
   return (
     <FormField
@@ -398,17 +405,23 @@ export const DeliveryMethod: React.FC<DeliveryMethodProps> = ({
                             )
                           })}
                         </RadioGroup>
+                        {showPickupLocationError && (
+                          <p className="text-sm font-medium text-destructive">
+                            Please select a pickup location.
+                          </p>
+                        )}
                       </div>
                     )}
                 </div>
               ))}
             </RadioGroup>
           </FormControl>
-          {form.formState.errors.deliveryMethod && (
+          {form.formState.errors.deliveryMethod &&
+            selectedDeliveryMethod !== "schedule-pickup" && (
             <FormMessage className="text-red-600">
               {form.formState.errors.deliveryMethod.message}
             </FormMessage>
-          )}
+            )}
         </FormItem>
       )}
     />

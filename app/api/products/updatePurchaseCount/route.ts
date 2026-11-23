@@ -1,6 +1,24 @@
 // app/api/products/updatePurchaseCount/route.ts
+import { parseJsonWithSchema } from "@/lib/api/validation"
 import prisma from "@/lib/prismadb"
 import { NextResponse } from "next/server"
+import { z } from "zod"
+import { requireRole } from "@/lib/api/authz"
+
+const bodySchema = z.object({
+  products: z
+    .array(
+      z.object({
+        item: z.object({
+          productId: z.string().min(1),
+          quantity: z.number().int().positive(),
+        }),
+      })
+    )
+    .min(1),
+})
+
+type PurchaseCountProduct = z.infer<typeof bodySchema>["products"][number]
 
 // export async function POST(request: Request) {
 //   try {
@@ -26,32 +44,18 @@ import { NextResponse } from "next/server"
 
 export async function POST(request: Request) {
   try {
-    const {
-      products,
-    }: { products: { item: { productId: string; quantity: number } }[] } =
-      await request.json()
+    const roleResult = await requireRole(["admin", "supervisor"])
+    if (!roleResult.ok) return roleResult.response
 
-    if (!products || !Array.isArray(products)) {
-      return NextResponse.json(
-        { error: "Invalid request body" },
-        { status: 400 }
-      )
-    }
+    const parsed = await parseJsonWithSchema(request, bodySchema)
+    if (!parsed.ok) return parsed.response
+    const { products } = parsed.data
 
-    // Update purchaseCount for each product
     await Promise.all(
-      products.map(async (product) => {
+      products.map(async (product: PurchaseCountProduct) => {
         const { item } = product
         const { productId, quantity } = item
 
-        if (!productId || !quantity) {
-          console.error("Missing productId or quantity in request:", product)
-          throw new Error(
-            "productId and quantity are required for each product"
-          )
-        }
-
-        // Update the product's purchaseCount
         await prisma.product.update({
           where: { id: productId },
           data: { purchaseCount: { increment: quantity } },

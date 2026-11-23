@@ -3,6 +3,7 @@ import { Avatar } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Home, LogOut, ShoppingCart } from "lucide-react"
 import Link from "next/link"
+import Image from "next/image"
 
 interface ProfileNavbarProps {
   user: {
@@ -35,11 +36,13 @@ const ProfileNavbar = ({ user }: ProfileNavbarProps) => {
 
             <div className="flex items-center gap-2">
               <Avatar className="h-8 w-8">
-                <div className="bg-green-100 h-full w-full flex items-center justify-center text-sm font-semibold text-green-600">
+                <div className="relative bg-green-100 h-full w-full flex items-center justify-center text-sm font-semibold text-green-600">
                   {user.avatar ? (
-                    <img
+                    <Image
                       src={user.avatar}
                       alt={user.name}
+                      fill
+                      sizes="32px"
                       className="h-full w-full object-cover"
                     />
                   ) : (

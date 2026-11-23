@@ -370,47 +370,19 @@ const PRODUCT_QUANTITY_CONFIG: Record<
   },
 }
 
-// Fetch products from the API and extract details
-async function fetchProducts(): Promise<Product[]> {
-  try {
-    const response = await fetch("/api/products")
-    if (!response.ok) {
-      throw new Error(`Failed to fetch products: ${response.statusText}`)
-    }
-    const data = await response.json()
-    return data.sort((a: Product, b: Product) => a.title.localeCompare(b.title))
-  } catch (error) {
-    console.error("Error fetching products:", error)
-    return []
+async function fetchExportData(from: Date, to: Date) {
+  const params = new URLSearchParams({
+    from: from.toISOString(),
+    to: to.toISOString(),
+  })
+  const response = await fetch(`/api/admin/orders/export?${params.toString()}`, {
+    cache: "no-store",
+  })
+  const data = await response.json()
+  if (!response.ok) {
+    throw new Error(data.error || "Failed to prepare the order export")
   }
-}
-
-// Fetch orders from the API
-async function fetchOrders(status?: string): Promise<Order[]> {
-  try {
-    const queryParams = new URLSearchParams()
-
-    // Only filter by status, not by date - we'll filter by createdAt client-side
-    if (status) queryParams.append("status", status)
-
-    const url = `/api/orders${queryParams.toString() ? "?" + queryParams.toString() : ""}`
-    console.log("Fetching orders from:", url)
-
-    const response = await fetch(url)
-
-    if (!response.ok) {
-      throw new Error(`Failed to fetch orders: ${response.statusText}`)
-    }
-
-    const data = await response.json()
-    console.log(
-      `API returned ${data.length} orders with status="${status || "any"}"`
-    )
-    return data
-  } catch (error) {
-    console.error("Error fetching orders:", error)
-    return []
-  }
+  return data as { products: Product[]; orders: Order[] }
 }
 
 // Parse ISO date string to Date object
@@ -956,93 +928,28 @@ function createWorksheetForDate(
 
 // Main export function
 export default async function exportConfirmedOrders(from: Date, to: Date) {
-  const currentDate = formatDate(new Date())
-
-  // Fetch data - get ALL confirmed orders, then filter by createdAt client-side
-  const products = await fetchProducts()
-  const allOrders = await fetchOrders("confirmed")
-
-  console.log(`\nReceived ${allOrders.length} confirmed orders from API`)
-  console.log(
-    "Sample createdAt dates:",
-    allOrders.slice(0, 5).map((o) => o.createdAt)
-  )
-
-  // Filter orders by createdAt and ensure status is 'confirmed'
-  const orders = filterOrdersByCreatedAt(allOrders, from, to)
-
-  // Debug logging
-  console.log("=== EXPORT SUMMARY ===")
-  console.log(`Total orders fetched from API: ${allOrders.length}`)
-  console.log(`Filtered confirmed orders in range: ${orders.length}`)
-  console.log(
-    `Date range: ${from.toLocaleDateString()} to ${to.toLocaleDateString()}`
-  )
-
-  if (allOrders.length > 0) {
-    console.log("\nSample orders (first 3):")
-    allOrders.slice(0, 3).forEach((order) => {
-      console.log(
-        `  - ${order.orderNumber}: status="${order.status}", createdAt="${order.createdAt}"`
-      )
-    })
+  if (!(from instanceof Date) || !(to instanceof Date)) {
+    throw new Error("Select a start and end date")
   }
+  const currentDate = formatDate(new Date())
+  const { products, orders } = await fetchExportData(from, to)
 
   if (orders.length === 0) {
-    console.warn("❌ No confirmed orders found in the specified date range")
-
-    // Show how many orders were excluded and why
-    const statusIssues = allOrders.filter(
-      (o) => o.status !== "confirmed"
-    ).length
-    const noDateIssues = allOrders.filter((o) => !o.createdAt).length
-    const dateRangeIssues = allOrders.length - statusIssues - noDateIssues
-
-    let message = `No confirmed orders found between ${from.toLocaleDateString()} and ${to.toLocaleDateString()}.\n\n`
-    message += `Total orders fetched: ${allOrders.length}\n`
-    if (statusIssues > 0)
-      message += `- ${statusIssues} orders with status ≠ "confirmed"\n`
-    if (noDateIssues > 0)
-      message += `- ${noDateIssues} orders without createdAt\n`
-    if (dateRangeIssues > 0)
-      message += `- ${dateRangeIssues} orders outside date range\n`
-    message += `\nCheck console for detailed filtering logs.`
-
-    alert(message)
-    return
+    throw new Error("No confirmed orders were found in the selected date range")
   }
 
-  // Group orders by createdAt date
   const groupedOrders = groupOrdersByCreatedAt(orders)
-  console.log(`\n📊 Orders grouped into ${groupedOrders.size} date(s):`)
-  groupedOrders.forEach((ordersForDate, dateLabel) => {
-    console.log(`  - ${dateLabel}: ${ordersForDate.length} orders`)
-  })
-
   const workbook = new ExcelJS.Workbook()
-  let grandTotalRevenue = 0
 
-  console.log("\n📝 Creating worksheets...")
-  // Create a worksheet for each date
   groupedOrders.forEach((ordersForDate, dateLabel) => {
-    console.log(
-      `  → Creating tab for "${dateLabel}" with ${ordersForDate.length} orders`
-    )
-    const dateRevenue = createWorksheetForDate(
+    createWorksheetForDate(
       workbook,
       dateLabel,
       ordersForDate,
       products,
       currentDate
     )
-    console.log(`     Revenue: ${dateRevenue.toFixed(2)}`)
-    grandTotalRevenue += dateRevenue
   })
-
-  console.log(
-    `\n💰 Grand total revenue across all dates: ${grandTotalRevenue.toFixed(2)}`
-  )
-  console.log("=== EXPORT COMPLETE ===\n")
 
   // Export the workbook
   const buffer = await workbook.xlsx.writeBuffer()

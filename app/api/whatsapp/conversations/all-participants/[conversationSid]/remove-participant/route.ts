@@ -8,10 +8,8 @@ const DeleteParticipantSchema = z.object({
   participantSid: z.string().min(1, "Participant SID is required"),
 })
 
-export async function DELETE(
-  req: Request,
-  { params }: { params: { conversationSid: string } }
-) {
+export async function DELETE(req: Request, props: { params: Promise<{ conversationSid: string }> }) {
+  const params = await props.params
   const { conversationSid } = params
 
   try {
@@ -21,7 +19,7 @@ export async function DELETE(
 
     if (!validation.success) {
       return NextResponse.json(
-        { error: "Invalid input", details: validation.error.errors },
+        { error: "Invalid input", details: validation.error.issues },
         { status: 400 }
       )
     }
@@ -68,6 +66,13 @@ export async function DELETE(
       return NextResponse.json(
         { error: "Participant not found in database" },
         { status: 404 }
+      )
+    }
+
+    if (!twilioClient) {
+      return NextResponse.json(
+        { error: "Twilio is not configured" },
+        { status: 503 }
       )
     }
 

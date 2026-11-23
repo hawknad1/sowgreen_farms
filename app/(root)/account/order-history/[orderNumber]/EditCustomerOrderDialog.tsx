@@ -137,7 +137,7 @@ const EditCustomerOrderDialog = ({ order }: { order: Order }) => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           products: orderItems,
-          total: subtotal,
+          subtotal,
           deliveryFee,
           updatedOrderTotal,
         }),

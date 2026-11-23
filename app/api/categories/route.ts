@@ -3,6 +3,13 @@ import { TaxService } from "@/lib/serviceCharge"
 // import { applyTaxToProducts } from "@/lib/serviceCharge"
 import { Product } from "@/types"
 import { NextRequest, NextResponse } from "next/server"
+import { requireRole } from "@/lib/api/authz"
+import { parseJsonWithSchema } from "@/lib/api/validation"
+import { categoryLink, createCategorySchema } from "@/lib/validations/category"
+import {
+  isDatabaseUnavailable,
+  logDatabaseFailure,
+} from "@/lib/api/database-errors"
 
 export async function GET(req: NextRequest) {
   try {
@@ -30,9 +37,15 @@ export async function GET(req: NextRequest) {
 
     return response
   } catch (error) {
+    logDatabaseFailure("Categories query", error)
+    const unavailable = isDatabaseUnavailable(error)
     return NextResponse.json(
-      { message: "couldnt fetch categories" },
-      { status: 500 }
+      {
+        error: unavailable
+          ? "Category service is temporarily unavailable"
+          : "Couldn't fetch categories",
+      },
+      { status: unavailable ? 503 : 500 }
     )
   }
 }
@@ -76,21 +89,36 @@ export async function GET(req: NextRequest) {
 // }
 
 export async function POST(req: NextRequest) {
-  const { categoryName, imageUrl, link } = await req.json()
+  const roleResult = await requireRole(["admin", "supervisor"])
+  if (!roleResult.ok) return roleResult.response
+
+  const parsed = await parseJsonWithSchema(req, createCategorySchema)
+  if (!parsed.ok) return parsed.response
+  const { categoryName, imageUrl, link, href } = parsed.data
   try {
-    if (!categoryName) {
-      return NextResponse.json({ message: "category name is required!" })
-    }
     const newCategory = await prisma.category.create({
       data: {
         categoryName,
         imageUrl,
-        link,
+        link: link || categoryLink(categoryName),
+        href: href || null,
       },
-      include: { products: true },
+      include: { _count: { select: { products: true } } },
     })
-    return NextResponse.json(newCategory)
+    return NextResponse.json(newCategory, { status: 201 })
   } catch (error) {
-    return NextResponse.json({ message: "Couldnt create new category" })
+    if (error instanceof Error && "code" in error && error.code === "P2002") {
+      return NextResponse.json({ error: "A category with this name already exists" }, { status: 409 })
+    }
+    logDatabaseFailure("Category creation", error)
+    const unavailable = isDatabaseUnavailable(error)
+    return NextResponse.json(
+      {
+        error: unavailable
+          ? "Category service is temporarily unavailable"
+          : "Couldn't create category",
+      },
+      { status: unavailable ? 503 : 500 }
+    )
   }
 }

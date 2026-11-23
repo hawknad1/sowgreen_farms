@@ -8,7 +8,7 @@ export const LoginSchema = z.object({
 export const RegisterSchema = z.object({
   name: z.string().min(1, { message: "Name is required!" }),
   email: z.string().email({ message: "Email is required!" }),
-  password: z.string().min(6, { message: "Minimum 6 characters!" }),
+  password: z.string().min(8, { message: "Minimum 8 characters!" }),
 })
 
 const phoneRegex = new RegExp(
@@ -138,7 +138,7 @@ export const ShippingInfoMethodSchema = z.object({
 
 export const PaymentRadioSchema = z.object({
   type: z.enum(["momo-pay", "credit-debit", "cash-on-delivery"], {
-    required_error: "You need to select a payment type.",
+    error: "You need to select a payment type.",
   }),
 })
 
@@ -146,7 +146,7 @@ export const DeliveryRadioSchema = z.object({
   deliveryMethod: z.enum(
     ["wednesday-delivery", "saturday-delivery", "dzorwulu", "dubois", ""],
     {
-      required_error: "You need to select a delivery method.",
+      error: "You need to select a delivery method.",
     }
   ),
 
@@ -158,7 +158,7 @@ export const DriverRadioSchema = z.object({
   dispatchRider: z.enum(
     ["pick-up", "Nana Kwame", "John Doe", "Kwaku D", "Julius Oppong"],
     {
-      required_error: "You need to select a dispatch rider.",
+      error: "You need to select a dispatch rider.",
     }
   ),
 })

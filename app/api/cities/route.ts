@@ -1,8 +1,11 @@
 import prisma from "@/lib/prismadb"
-import { NextApiRequest, NextApiResponse } from "next"
 import { NextResponse } from "next/server"
+import { requireRole } from "@/lib/api/authz"
 
 export async function POST(req: Request) {
+  const roleResult = await requireRole(["admin", "supervisor"])
+  if (!roleResult.ok) return roleResult.response
+
   const { city, deliveryFee, region } = await req.json()
 
   if (!city || !deliveryFee || !region) {
@@ -30,12 +33,17 @@ export async function POST(req: Request) {
   }
 }
 
-export async function GET(req: Request) {
+export async function GET() {
   try {
-    const cityList = await prisma.citiesWithFees.findMany()
-    return NextResponse.json(cityList, { status: 200 })
-  } catch (error) {
-    console.log(error)
+    const cityList = await prisma.citiesWithFees.findMany({
+      select: { id: true, city: true, deliveryFee: true, region: true },
+      orderBy: [{ region: "asc" }, { city: "asc" }],
+    })
+    return NextResponse.json(cityList, {
+      status: 200,
+      headers: { "Cache-Control": "public, max-age=30, stale-while-revalidate=300" },
+    })
+  } catch {
     return NextResponse.json(
       { message: "Couldnt fetch list of cities" },
       { status: 500 }

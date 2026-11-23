@@ -1,20 +1,14 @@
-import prisma from "@/lib/prismadb"
 import { NextResponse } from "next/server"
 
-export async function POST(req: Request) {
-  try {
-    const { name, email, password } = await req.json()
-    if (!name || !email || !password) {
-      return NextResponse.json({ message: "All fields are required!" })
-    }
-    // const user = await prisma.user.create({
-    //   data: {
-    //     name: name,
-    //     email: email,
-    //     hashedPassword: password,
-    //   },
-    // })
-  } catch (error) {
-    console.log(error)
-  }
+/**
+ * Legacy endpoint — registration is handled by POST /api/auth/register.
+ */
+export async function POST() {
+  return NextResponse.json(
+    {
+      message:
+        "This endpoint is disabled. Use POST /api/auth/register with validated credentials.",
+    },
+    { status: 410 }
+  )
 }

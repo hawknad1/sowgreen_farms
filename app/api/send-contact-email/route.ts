@@ -50,10 +50,8 @@
 //   return subjects[value] || value
 // }
 
+import { createResendClient } from "@/lib/mail"
 import { NextResponse } from "next/server"
-import { Resend } from "resend"
-
-const resend = new Resend(process.env.RESEND_API_KEY)
 
 export async function POST(request: Request) {
   try {
@@ -71,6 +69,14 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "Missing required fields" },
         { status: 400 }
+      )
+    }
+
+    const resend = createResendClient()
+    if (!resend) {
+      return NextResponse.json(
+        { error: "Email service is not configured" },
+        { status: 503 }
       )
     }
 

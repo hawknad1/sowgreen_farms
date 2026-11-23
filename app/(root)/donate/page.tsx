@@ -1,22 +1,8 @@
 "use client"
 import React, { useEffect, useState } from "react"
-import { PaystackButton } from "react-paystack"
-import { PaystackProps } from "react-paystack/dist/types"
-
-// Define type for metadata (based on Paystack's requirements)
-interface Metadata {
-  name: string
-  phone?: string
-}
-
-type ReferenceObj = {
-  message: string
-  reference: string
-  status: "success" | "failure"
-  trans: string
-  transaction: string
-  trxref: string
-}
+import PaystackButton, {
+  PaystackTransaction,
+} from "@/components/paystackButton"
 
 const Donate = () => {
   const [ref, setRef] = useState("")
@@ -26,13 +12,14 @@ const Donate = () => {
   const [amount, setAmount] = useState<number>(0)
   const [success, setSuccess] = useState(false)
 
-  const config: PaystackProps = {
+  const config = {
     reference: ref,
     email: email,
     firstname: name,
     amount: (amount * 100) | 0,
-    publicKey: process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY as string, // Make sure this is correct
+    publicKey: process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY || "",
     currency: "GHS",
+    metadata: { name, phone: phone || "" },
   }
 
   useEffect(() => {
@@ -40,16 +27,16 @@ const Donate = () => {
     setRef("" + Math.floor(Math.random() * 1000000000 + 1))
   }, [success])
 
-  const onSuccess = async (reference: ReferenceObj) => {
-    console.log(reference)
+  const onSuccess = async (reference: PaystackTransaction) => {
     const res = await fetch(`/api/verify/${reference.reference}`)
     const verifyData = await res.json()
 
-    if (verifyData.data.status === "success") {
+    if (res.ok && verifyData.data?.status === "success") {
       setSuccess(true)
       setEmail("")
       setAmount(0)
       setName("")
+      setPhone(undefined)
     }
   }
 
@@ -62,6 +49,8 @@ const Donate = () => {
     text: `Pay GHC${amount | 0}`,
     onSuccess,
     onClose,
+    onError: (error: Error) => alert(error.message),
+    disabled: !name.trim() || !email.trim() || amount <= 0,
   }
 
   return (

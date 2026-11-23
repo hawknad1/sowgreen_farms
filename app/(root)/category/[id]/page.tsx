@@ -1,8 +1,9 @@
 import { getCategory } from "@/lib/utils"
 import React from "react"
 
-const CategoryDetailPage = async ({ params }: { params: { id: string } }) => {
-  const category = await getCategory(params.id)
+const CategoryDetailPage = async ({ params }: { params: Promise<{ id: string }> }) => {
+  const { id } = await params
+  const category = await getCategory(id)
   return <div>{category}</div>
 }
 

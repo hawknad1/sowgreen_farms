@@ -23,9 +23,9 @@ const PartnerLogos = () => {
           {/* Marquee container */}
           <div className="flex overflow-x-hidden">
             <div className="flex items-center py-4 animate-marquee whitespace-nowrap">
-              {duplicatedPartners.map((partner) => (
+              {duplicatedPartners.map((partner, index) => (
                 <div
-                  key={`${partner.id}-${Math.random()}`}
+                  key={`${partner.id}-${index}`}
                   className="mx-8 flex-shrink-0 flex flex-col items-center"
                 >
                   <div className="h-16 w-32 md:h-20 md:w-40 relative grayscale hover:grayscale-0 transition-all duration-300">
@@ -33,8 +33,8 @@ const PartnerLogos = () => {
                       src={partner.logo}
                       alt={partner.name}
                       fill
+                      sizes="(min-width: 768px) 10rem, 8rem"
                       className="object-contain"
-                      quality={100}
                     />
                   </div>
                   <span className="mt-2 text-xs text-gray-500 text-center hidden md:block">

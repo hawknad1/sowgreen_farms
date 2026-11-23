@@ -198,7 +198,7 @@ const Navbar = () => {
               animate={{ opacity: 1 }}
               transition={{ duration: 0.3 }}
             >
-              <a href="/" className="block">
+              <Link href="/" className="block">
                 <Image
                   src="/images/logo.png"
                   alt="logo"
@@ -207,16 +207,16 @@ const Navbar = () => {
                   className="object-contain w-[140px] md:w-[160px]"
                   priority
                 />
-              </a>
+              </Link>
             </motion.div>
           </div>
 
           {/* Center section - desktop menu + search */}
-          <div className="hidden lg:flex items-center flex-1 px-6 max-w-3xl mx-4">
-            <div className="hidden lg:flex mr-6">
+          <div className="hidden lg:flex items-center flex-1 px-4 max-w-4xl mx-3">
+            <div className="hidden lg:flex mr-4">
               <TheMenu />
             </div>
-            <div className="w-full max-w-md">
+            <div className="w-full max-w-lg">
               <Searchbar />
             </div>
           </div>

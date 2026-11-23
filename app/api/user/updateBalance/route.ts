@@ -1,56 +1,37 @@
-import { auth } from "@/auth"
+import { requireRole } from "@/lib/api/authz"
+import { parseJsonWithSchema } from "@/lib/api/validation"
 import prisma from "@/lib/prismadb"
 import { NextRequest, NextResponse } from "next/server"
+import { z } from "zod"
+
+const bodySchema = z.object({
+  userId: z.string().min(1, "userId is required"),
+  newBalance: z.number().min(0, "newBalance must be non-negative"),
+})
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await auth()
-    const body = await req.json() // Make sure to await this line
-    const { userId, newBalance } = body
+    const roleResult = await requireRole(["admin", "supervisor"])
+    if (!roleResult.ok) return roleResult.response
 
-    if (!session) {
-      return NextResponse.json(
-        { error: "Unauthorized - You must be logged in" },
-        { status: 401 }
-      )
-    }
+    const parsed = await parseJsonWithSchema(req, bodySchema)
+    if (!parsed.ok) return parsed.response
+    const { userId, newBalance } = parsed.data
 
-    // 2. Check user role (if you have admin/users distinction)
-    const existingUser = await prisma.user.findUnique({
-      where: { email: session.user?.email },
-    })
-
-    if (existingUser?.role !== "admin") {
-      // Add this if you want admin-only access
-      return NextResponse.json(
-        { error: "Forbidden - You don't have permission" },
-        { status: 403 }
-      )
-    }
-
-    if (!userId || newBalance === undefined) {
-      return NextResponse.json(
-        { error: "Missing userId or newBalance" },
-        { status: 400 }
-      )
-    }
-
-    // Update the user's balance in the database
     const user = await prisma.user.update({
       where: { id: userId },
-      data: { balance: newBalance },
+      data: { balance: parseFloat(newBalance.toFixed(2)) },
     })
-
-    if (!user) {
-      return NextResponse.json({ error: "User not found" }, { status: 404 })
-    }
 
     return NextResponse.json(
       { message: "Balance updated successfully", user },
       { status: 200 }
     )
-  } catch (error) {
+  } catch (error: any) {
     console.error("Error updating balance:", error)
+    if (error?.code === "P2025") {
+      return NextResponse.json({ error: "User not found" }, { status: 404 })
+    }
     return NextResponse.json(
       { error: "Internal server error" },
       { status: 500 }

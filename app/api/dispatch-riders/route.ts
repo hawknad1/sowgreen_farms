@@ -1,5 +1,6 @@
 import prisma from "@/lib/prismadb"
 import { NextResponse } from "next/server"
+import { requireRole } from "@/lib/api/authz"
 
 // export async function POST(req: Request) {
 //   const { gender, firstName, lastName, phone } = await req.json()
@@ -31,6 +32,9 @@ import { NextResponse } from "next/server"
 // }
 
 export async function POST(req: Request) {
+  const roleResult = await requireRole(["admin", "supervisor"])
+  if (!roleResult.ok) return roleResult.response
+
   const { fullName, phone } = await req.json()
 
   console.log(fullName, "fullName")
@@ -62,6 +66,9 @@ export async function POST(req: Request) {
 
 export async function GET(req: Request) {
   try {
+    const roleResult = await requireRole(["admin", "supervisor"])
+    if (!roleResult.ok) return roleResult.response
+
     const riders = await prisma.dispatchRider.findMany({
       include: { orders: true },
     })

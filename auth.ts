@@ -69,15 +69,39 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
   useSecureCookies: process.env.NODE_ENV === "production",
   trustHost: true,
   callbacks: {
-    async jwt({ token, user }) {
-      // When user logs in, add the role to the token
-      if (user) {
-        token.role = user.role as string // Explicitly cast the role to string
-        token.balance = user.balance
-        token.id = user.id as string
-        token.email = user.email as string
-        token.name = user.name as string
+    async jwt({ token, user, trigger }) {
+      if (user?.email) {
+        const dbUser = await prisma.user.findUnique({
+          where: { email: user.email },
+          select: { id: true, role: true, balance: true, name: true },
+        })
+        if (dbUser) {
+          token.id = dbUser.id
+          token.role = dbUser.role
+          token.balance = dbUser.balance
+          token.email = user.email
+          token.name = dbUser.name ?? user.name ?? token.name
+        } else {
+          token.id = user.id as string
+          token.role = (user as { role?: string }).role ?? "user"
+          token.balance = (user as { balance?: number }).balance ?? 0
+          token.email = user.email as string
+          token.name = user.name as string
+        }
       }
+
+      if (trigger === "update" && token.email) {
+        const dbUser = await prisma.user.findUnique({
+          where: { email: token.email as string },
+          select: { role: true, balance: true, name: true },
+        })
+        if (dbUser) {
+          token.role = dbUser.role
+          token.balance = dbUser.balance
+          token.name = dbUser.name ?? token.name
+        }
+      }
+
       return token
     },
     async session({ session, token }) {

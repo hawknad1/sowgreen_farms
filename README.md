@@ -1,5 +1,34 @@
 This is a [Next.js](https://nextjs.org/) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).
 
+## Security and Rate Limiting Docs
+
+- API policy matrix: `docs/api-security-policy.md`
+- Upstash Redis setup for distributed rate limits: `docs/upstash-setup.md`
+- MongoDB connection and DNS fallback: `docs/mongodb-connection.md`
+
+## Production checks
+
+Run the local regression and security gates with:
+
+```bash
+npm run check
+npm run build
+```
+
+The GitHub Actions workflow runs tests, TypeScript validation, a production
+dependency audit (failing on critical findings), and a full Next.js build.
+Configure `DATABASE_URL`, `AUTH_SECRET` (or `NEXTAUTH_SECRET`), and any provider
+credentials needed during static generation as repository Actions secrets.
+
+For Paystack payments, configure matching test keys
+(`PAYSTACK_PUBLIC_TEST_KEY` and `PAYSTACK_SECRET_TEST_KEY`) for development and
+matching live keys (`PAYSTACK_PUBLIC_LIVE_KEY` and `PAYSTACK_SECRET_LIVE_KEY`)
+for production. `NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY` and `PAYSTACK_SECRET_KEY` can
+be used as explicit deployment overrides. Secret keys remain server-only;
+never expose one with a `NEXT_PUBLIC_` prefix. Successful browser callbacks are
+treated only as a signal—the API verifies every payment with Paystack before
+updating an order.
+
 ## Getting Started
 
 First, run the development server:

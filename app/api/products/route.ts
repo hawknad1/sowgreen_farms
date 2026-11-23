@@ -1,9 +1,37 @@
 import { auth } from "@/auth"
+import { parseJsonWithSchema } from "@/lib/api/validation"
+import {
+  isDatabaseUnavailable,
+  logDatabaseFailure,
+} from "@/lib/api/database-errors"
 import prisma from "@/lib/prismadb"
 import { TaxService } from "@/lib/serviceCharge"
 import { slugify } from "@/lib/utils/slugify"
 import { Product } from "@/types"
+import { getProductCollectionCategories } from "@/lib/product-collections"
 import { NextRequest, NextResponse } from "next/server"
+import { z } from "zod"
+
+const variantSchema = z.object({
+  price: z.number().positive(),
+  weight: z.number().positive().optional(),
+  unit: z.string().optional(),
+})
+
+const createProductSchema = z.object({
+  title: z.string().min(1),
+  description: z.string().optional().default(""),
+  imageUrl: z.string().optional(),
+  images: z.array(z.any()).optional(),
+  categoryName: z.string().min(1),
+  partner: z.object({ id: z.string().min(1) }).nullable().optional(),
+  quantity: z.number().int().positive().optional(),
+  discount: z.number().min(0).max(100).optional(),
+  isInStock: z.string().optional(),
+  variants: z.array(variantSchema).optional(),
+  // Legacy client payload compatibility.
+  price: z.number().positive().optional(),
+})
 
 export async function POST(req: NextRequest) {
   try {
@@ -28,13 +56,20 @@ export async function POST(req: NextRequest) {
         where: { email: session.user?.email! },
       })
 
-      if (user?.role !== "admin") {
+      const normalizedRole = (user?.role ?? "").toLowerCase()
+      const canManageProducts =
+        normalizedRole === "admin" || normalizedRole === "supervisor"
+
+      if (!canManageProducts) {
         return NextResponse.json(
           { error: "Forbidden - You don't have permission" },
           { status: 403 }
         )
       }
     }
+
+    const parsed = await parseJsonWithSchema(req, createProductSchema)
+    if (!parsed.ok) return parsed.response
 
     const {
       title,
@@ -47,7 +82,16 @@ export async function POST(req: NextRequest) {
       discount,
       isInStock,
       variants,
-    } = await req.json()
+      price,
+    } = parsed.data
+
+    const normalizedVariants =
+      variants && variants.length > 0
+        ? variants
+        : typeof price === "number"
+        ? [{ price }]
+        : []
+    const normalizedQuantity = quantity ?? 1
 
     // Generate initial slug from title
     let slug = slugify(title)
@@ -69,10 +113,9 @@ export async function POST(req: NextRequest) {
     // Validate required fields
     if (
       !title ||
-      !description ||
       !categoryName ||
-      typeof quantity !== "number" || // Ensure quantity is a number
-      quantity <= 0 // Ensure quantity is positive
+      typeof normalizedQuantity !== "number" ||
+      normalizedQuantity <= 0
     ) {
       return NextResponse.json(
         {
@@ -96,7 +139,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Check if variants is properly structured
-    if (!Array.isArray(variants) || variants.length === 0) {
+    if (!Array.isArray(normalizedVariants) || normalizedVariants.length === 0) {
       return NextResponse.json(
         {
           error: "At least one variant (weight-price pair) is required!",
@@ -105,7 +148,7 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    const isValidVariants = variants.every(
+    const isValidVariants = normalizedVariants.every(
       (variant: { price: number; weight?: number; unit?: string }) =>
         typeof variant.price === "number" &&
         (typeof variant.weight === "number" || variant.weight === undefined) &&
@@ -120,7 +163,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Calculate discounted price if discount is greater than 0
-    const variantsWithDiscountedPrice = variants.map(
+    const variantsWithDiscountedPrice = normalizedVariants.map(
       (variant: { price: number; weight?: number; unit?: string }) => {
         const discountedPrice =
           discount > 0 ? variant.price * (1 - discount / 100) : null
@@ -140,7 +183,7 @@ export async function POST(req: NextRequest) {
         imageUrl,
         images: images ?? [], // Default to empty array if not provided
         categoryName,
-        quantity,
+        quantity: normalizedQuantity,
         partnerId: partner ? partner.id : null, // Use the ID from the partner object
         discount: discount ?? null, // Set to null if not provided
         isInStock: isInStock || "out-of-stock", // Default to "out-of-stock" if not provided
@@ -256,6 +299,7 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url)
     const sort = searchParams.get("sort")
     const category = searchParams.get("category")
+    const collection = searchParams.get("collection")
     const discounted = searchParams.get("discounted")
 
     // ✨ NEW: Get the search query from the search panel
@@ -267,6 +311,11 @@ export async function GET(req: NextRequest) {
     // --- Your existing filter logic (unchanged) ---
     if (discounted === "true") {
       where.discount = { gt: 0 }
+    }
+
+    const collectionCategories = getProductCollectionCategories(collection)
+    if (collectionCategories) {
+      where.categoryName = { in: [...collectionCategories] }
     }
 
     if (category && category !== "All Category") {
@@ -307,6 +356,7 @@ export async function GET(req: NextRequest) {
     const productsFromDb = await prisma.product.findMany({
       where,
       orderBy,
+      ...(query ? { take: 20 } : {}),
       include: {
         variants: true,
         partner: true,
@@ -340,10 +390,15 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(productsWithTax, { status: 200 })
     // This returns a raw array, keeping your /products page happy
   } catch (error) {
-    console.error("Error fetching products:", error)
+    logDatabaseFailure("Products query", error)
+    const unavailable = isDatabaseUnavailable(error)
     return NextResponse.json(
-      { error: "Couldn't get all products", details: (error as Error).message },
-      { status: 500 }
+      {
+        error: unavailable
+          ? "Product service is temporarily unavailable"
+          : "Couldn't get all products",
+      },
+      { status: unavailable ? 503 : 500 }
     )
   }
 }

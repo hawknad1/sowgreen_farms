@@ -135,8 +135,14 @@
 // NO "use client" here! This is the root Server Component for the page.
 
 import React from "react"
-import dynamic from "next/dynamic"
-import { getCategories, getPopularProducts } from "@/lib/data" // Step 1
+import dynamicImport from "next/dynamic"
+import {
+  getCategories,
+  getFreshProduceProducts,
+  getPantryProducts,
+  getPopularProducts,
+} from "@/lib/data"
+import { logDatabaseFailure } from "@/lib/api/database-errors"
 
 // Import components that are ALWAYS visible (above the fold)
 import HeroBanner from "./HeroBanner"
@@ -147,9 +153,11 @@ import DeliveryCard from "@/components/cards/DeliveryCard"
 import CategoryCards from "@/components/cards/category/CategoryCards"
 
 // LAZY LOAD components that are below the fold
-const OrganicCard = dynamic(() => import("@/components/cards/OrganicCard"))
-const PartnerLogos = dynamic(() => import("./PartnerLogos"))
-const Testimonials = dynamic(() => import("@/components/Testimonials"))
+const OrganicCard = dynamicImport(
+  () => import("@/components/cards/OrganicCard"),
+)
+const PartnerLogos = dynamicImport(() => import("./PartnerLogos"))
+const Testimonials = dynamicImport(() => import("@/components/Testimonials"))
 
 // Use the 'metadata' export for SEO instead of next/head in the App Router
 export const metadata = {
@@ -158,19 +166,59 @@ export const metadata = {
     "Fresh organic fruits and vegetables delivered to your doorstep.",
 }
 
+export const dynamic = "force-dynamic"
+
+const HOMEPAGE_DATA_TIMEOUT_MS = 8_000
+
+function withTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
+  let timeout: ReturnType<typeof setTimeout>
+  const deadline = new Promise<never>((_, reject) => {
+    timeout = setTimeout(
+      () => reject(new Error(`${label} timed out`)),
+      HOMEPAGE_DATA_TIMEOUT_MS,
+    )
+  })
+
+  return Promise.race([promise, deadline]).finally(() => clearTimeout(timeout))
+}
+
 export default async function Home() {
-  // Fetch data in parallel on the server before rendering
-  const [popularProducts, categories] = await Promise.all([
-    getPopularProducts(),
-    getCategories(),
-  ])
+  const [productsResult, categoriesResult, freshResult, pantryResult] =
+    await Promise.allSettled([
+      withTimeout(getPopularProducts(), "Popular products query"),
+      withTimeout(getCategories(), "Categories query"),
+      withTimeout(getFreshProduceProducts(), "Fresh produce query"),
+      withTimeout(getPantryProducts(), "Pantry products query"),
+    ])
+
+  if (productsResult.status === "rejected") {
+    logDatabaseFailure("Homepage products query", productsResult.reason)
+  }
+  if (categoriesResult.status === "rejected") {
+    logDatabaseFailure("Homepage categories query", categoriesResult.reason)
+  }
+  if (freshResult.status === "rejected") {
+    logDatabaseFailure("Homepage fresh produce query", freshResult.reason)
+  }
+  if (pantryResult.status === "rejected") {
+    logDatabaseFailure("Homepage pantry products query", pantryResult.reason)
+  }
+
+  const popularProducts =
+    productsResult.status === "fulfilled" ? productsResult.value : []
+  const categories =
+    categoriesResult.status === "fulfilled" ? categoriesResult.value : []
+  const freshProduce =
+    freshResult.status === "fulfilled" ? freshResult.value : []
+  const pantryProducts =
+    pantryResult.status === "fulfilled" ? pantryResult.value : []
 
   return (
     <div className="bg-white">
       <HeroBanner />
 
       <main className="container mx-auto flex-1 px-4 py-8 sm:px-6">
-        <section className="my-12">
+        <section className="my-8">
           <CategoryChevrons>
             {/* We pass the fetched categories as a prop */}
             <CategoryCards categories={categories} />
@@ -181,21 +229,44 @@ export default async function Home() {
           <MiddleCardAds />
         </section>
 
-        <section className="my-12 w-full">
+        <section className="my-8 w-full">
           {/* We pass the fetched products as a prop */}
           <CustomersWants
-            message="Fresh Farm Produce"
+            message="Popular Organic Picks"
             initialProducts={popularProducts}
-            showSkeleton={true} // Add this prop
+            viewAllHref="/products?sort=popularity"
           />
         </section>
 
-        <section className="my-12">
+        {freshProduce.length > 0 && (
+          <section className="my-8 w-full" aria-label="Fresh organic produce">
+            <CustomersWants
+              message="Fresh Fruits, Vegetables & Herbs"
+              initialProducts={freshProduce}
+              viewAllHref="/products?collection=fresh&sort=popularity"
+            />
+          </section>
+        )}
+
+        {pantryProducts.length > 0 && (
+          <section
+            className="my-8 w-full"
+            aria-label="Organic pantry essentials"
+          >
+            <CustomersWants
+              message="Organic Pantry & Drinks"
+              initialProducts={pantryProducts}
+              viewAllHref="/products?collection=pantry&sort=popularity"
+            />
+          </section>
+        )}
+
+        <section className="my-8">
           <DeliveryCard />
         </section>
 
         {/* These components will only load when they are about to be viewed */}
-        <section className="my-12">
+        <section className="my-8">
           <OrganicCard />
         </section>
 

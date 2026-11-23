@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { use, useEffect, useState } from "react"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
 import { ChevronRight, ShoppingCart, Star, Truck } from "lucide-react"
@@ -429,7 +429,8 @@ import CustomersWants from "@/components/cards/product/CustomersWants"
 //   )
 // }
 
-const ProductDetailPage = ({ params }: { params: { slug: string } }) => {
+const ProductDetailPage = ({ params }: { params: Promise<{ slug: string }> }) => {
+  const { slug } = use(params)
   const router = useRouter()
   const { addToCart, selectedVariant, setSelectedVariant } = useCartStore()
 
@@ -449,7 +450,7 @@ const ProductDetailPage = ({ params }: { params: { slug: string } }) => {
         setLoading(true)
 
         const [productResponse, popularResponse] = await Promise.all([
-          fetch(`/api/products/${params.slug}`),
+          fetch(`/api/products/${slug}`),
           fetch(`/api/products/popular`),
         ])
 
@@ -486,7 +487,7 @@ const ProductDetailPage = ({ params }: { params: { slug: string } }) => {
     return () => {
       setSelectedVariant(null)
     }
-  }, [params.slug, router, setSelectedVariant])
+  }, [slug, router, setSelectedVariant])
 
   // const newProduct = {
   //   ...product,

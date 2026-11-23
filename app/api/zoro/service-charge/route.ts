@@ -1,6 +1,10 @@
 import prisma from "@/lib/prismadb"
 import { TaxService } from "@/lib/serviceCharge"
 import { NextResponse } from "next/server"
+import { requireRole } from "@/lib/api/authz"
+import { parseJsonWithSchema } from "@/lib/api/validation"
+import { taxRateSchema } from "@/lib/validations/tax-rate"
+import { isDatabaseUnavailable, logDatabaseFailure } from "@/lib/api/database-errors"
 
 // export async function PUT(request: Request) {
 //   const { rate, country, region } = await request.json()
@@ -36,6 +40,9 @@ import { NextResponse } from "next/server"
 
 export async function GET() {
   try {
+    const roleResult = await requireRole(["admin", "supervisor"])
+    if (!roleResult.ok) return roleResult.response
+
     const taxRates = await prisma.taxRate.findMany({
       orderBy: [{ isActive: "desc" }, { createdAt: "desc" }],
     })
@@ -51,44 +58,54 @@ export async function GET() {
 
     // return NextResponse.json(taxRates)
   } catch (error) {
+    logDatabaseFailure("Tax rates query", error)
     return NextResponse.json(
-      { error: "Failed to fetch tax rates" },
-      { status: 500 }
+      { error: isDatabaseUnavailable(error) ? "Tax service is temporarily unavailable" : "Failed to fetch tax rates" },
+      { status: isDatabaseUnavailable(error) ? 503 : 500 }
     )
   }
 }
 
 export async function POST(request: Request) {
   try {
-    const { rate, country, region, isActive } = await request.json()
+    const roleResult = await requireRole(["admin", "supervisor"])
+    if (!roleResult.ok) return roleResult.response
 
-    // If setting as active, deactivate all others
+    const parsed = await parseJsonWithSchema(request, taxRateSchema)
+    if (!parsed.ok) return parsed.response
+    const { rate, country, region, isActive } = parsed.data
+
+    const operations = []
     if (isActive) {
-      await prisma.taxRate.updateMany({
-        where: { isActive: true },
-        data: { isActive: false },
+      operations.push(
+        prisma.taxRate.updateMany({
+          where: { isActive: true },
+          data: { isActive: false },
+        })
+      )
+    }
+    operations.push(
+      prisma.taxRate.create({
+        data: {
+          rate,
+          country: country ?? null,
+          region: region ?? null,
+          isActive,
+          createdBy: roleResult.actor.email ?? roleResult.actor.id,
+          updatedBy: roleResult.actor.email ?? roleResult.actor.id,
+        },
       })
-    }
-
-    const taxRate = await prisma.taxRate.create({
-      data: {
-        rate,
-        country: country || null,
-        region: region || null,
-        isActive: isActive || false,
-      },
-    })
-
-    // Invalidate cache if this is active
-    if (isActive) {
-      TaxService.invalidateCache()
-    }
+    )
+    const results = await prisma.$transaction(operations)
+    const taxRate = results[results.length - 1]
+    TaxService.invalidateCache()
 
     return NextResponse.json(taxRate)
   } catch (error) {
+    logDatabaseFailure("Tax rate creation", error)
     return NextResponse.json(
-      { error: "Failed to create tax rate" },
-      { status: 500 }
+      { error: isDatabaseUnavailable(error) ? "Tax service is temporarily unavailable" : "Failed to create tax rate" },
+      { status: isDatabaseUnavailable(error) ? 503 : 500 }
     )
   }
 }

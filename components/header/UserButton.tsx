@@ -1,5 +1,5 @@
 "use client"
-import React, { useEffect, useState } from "react"
+import React, { useCallback, useEffect, useRef, useState } from "react"
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar"
 import getInitials from "@/lib/getInitials"
 import {
@@ -15,46 +15,54 @@ import { LogOut, User, ShoppingBag, Heart, LayoutDashboard } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { Skeleton } from "../ui/skeleton"
 import { formatCurrency } from "@/lib/utils"
-import { UserProps } from "@/types"
+import { User as AccountUser, UserProps } from "@/types"
 import { useUserStore } from "@/store"
 import { motion } from "framer-motion"
 
 const UserButton = ({ user }: { user: UserProps }) => {
-  const [activeUser, setActiveUser] = useState(null)
-  const [isLoading, setIsLoading] = useState(false)
+  const [activeUser, setActiveUser] = useState<AccountUser | null>(null)
+  const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const requestInFlight = useRef(false)
   const router = useRouter()
   const initials = getInitials(user?.name || "")
   const { setUser } = useUserStore()
+  const displayedBalance = activeUser?.user.balance ?? user.balance ?? 0
 
-  // Fetch user details if email is provided
-  useEffect(() => {
-    const getUser = async () => {
-      if (!user?.email) return
-      setIsLoading(true)
+  const refreshAccountSummary = useCallback(async () => {
+    if (!user?.email || requestInFlight.current) return
+    requestInFlight.current = true
+    try {
+      const res = await fetch("/api/account/balance", { cache: "no-store" })
+      if (!res.ok) throw new Error(`Account request failed (${res.status})`)
+      const active = (await res.json()) as AccountUser
+      setActiveUser(active)
+      setUser(active)
       setError(null)
-      try {
-        const res = await fetch(`/api/user/${user.email}`, {
-          method: "GET",
-          cache: "no-store",
-        })
-        if (res.ok) {
-          const active = await res.json()
-          setActiveUser(active)
-          setUser(active)
-        } else {
-          setError("Failed to fetch user details")
-          console.error("Failed to fetch user details:", res.statusText)
-        }
-      } catch (error) {
-        setError("Failed to fetch user details")
-        console.error("Failed to fetch user details:", error)
-      } finally {
-        setIsLoading(false)
-      }
+    } catch {
+      setError("Balance temporarily unavailable")
+    } finally {
+      requestInFlight.current = false
+      setIsLoading(false)
     }
-    getUser()
-  }, [user?.email])
+  }, [setUser, user?.email])
+
+  useEffect(() => {
+    void refreshAccountSummary()
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refreshAccountSummary()
+    }, 10_000)
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") void refreshAccountSummary()
+    }
+    window.addEventListener("focus", refreshWhenVisible)
+    document.addEventListener("visibilitychange", refreshWhenVisible)
+    return () => {
+      window.clearInterval(interval)
+      window.removeEventListener("focus", refreshWhenVisible)
+      document.removeEventListener("visibilitychange", refreshWhenVisible)
+    }
+  }, [refreshAccountSummary])
 
   const handleLogout = async () => {
     await signOut({ redirect: false })
@@ -110,19 +118,19 @@ const UserButton = ({ user }: { user: UserProps }) => {
     >
       <div
         className={`flex items-center justify-between px-4 py-2.5 text-sm font-medium rounded-md ${
-          activeUser?.user?.balance >= 0
+          displayedBalance >= 0
             ? "bg-emerald-50 text-emerald-700"
             : "bg-red-50 text-red-700"
         }`}
       >
         <span>
-          {activeUser?.user?.balance >= 0 ? "Balance" : "Balance Due"}
+          {displayedBalance >= 0 ? "Balance" : "Balance Due"}
         </span>
         <span>
           {isLoading ? (
             <span className="inline-block h-3 w-10 bg-gray-200 rounded animate-pulse" />
           ) : (
-            formatCurrency(Math.abs(activeUser?.user?.balance), "GHS")
+            formatCurrency(Math.abs(displayedBalance), "GHS")
           )}
         </span>
       </div>
@@ -187,15 +195,14 @@ const UserButton = ({ user }: { user: UserProps }) => {
               2
             )}
 
-            {user.role === "admin" ||
-              (user.role === "supervisor" &&
-                renderMenuItem(
-                  () => router.push("/admin/dashboard"),
-                  "Admin Dashboard",
-                  <LayoutDashboard size={16} />,
-                  3,
-                  true
-                ))}
+            {(user.role === "admin" || user.role === "supervisor") &&
+              renderMenuItem(
+                () => router.push("/admin/dashboard"),
+                "Admin Dashboard",
+                <LayoutDashboard size={16} />,
+                3,
+                true
+              )}
 
             {renderBalance()}
 
@@ -207,7 +214,7 @@ const UserButton = ({ user }: { user: UserProps }) => {
       </DropdownMenu>
 
       {/* Status indicator */}
-      {!isLoading && (
+      {!isLoading && !error && (
         <div className="absolute bottom-0 right-0 h-3 w-3 bg-green-500 rounded-full border-2 border-white" />
       )}
     </div>

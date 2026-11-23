@@ -134,6 +134,13 @@ const whatsappNumber = process.env.TWILIO_WHATSAPP_SENDER!
 
 export async function POST(req: Request) {
   try {
+    if (!twilioClient || !whatsappNumber || !contentSid) {
+      return NextResponse.json(
+        { error: "WhatsApp messaging is not configured" },
+        { status: 503 }
+      )
+    }
+
     const session = await auth()
     // Assuming you also pass the orderId when calling this endpoint
     const { to, order } = await req.json()

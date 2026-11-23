@@ -1,23 +1,14 @@
 "use client"
 
-import Image from "next/image"
-import React, { useState, useEffect } from "react"
-import { StarIcon } from "@heroicons/react/16/solid"
-import { useRouter } from "next/navigation"
-import { Product } from "@/types"
-import { Badge } from "@/components/ui/badge"
-import { formatCurrency } from "@/lib/utils"
-import { formatWeight } from "@/lib/formatWeight"
-import { Plus, Heart } from "lucide-react"
-import Link from "next/link"
-import { useCartStore, useWishlistStore } from "@/store"
 import { Skeleton } from "@/components/ui/skeleton"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
+import { formatWeight } from "@/lib/formatWeight"
+import { useCartStore, useWishlistStore } from "@/store"
+import type { Product } from "@/types"
+import { Heart, Leaf, Minus, Plus, Star } from "lucide-react"
+import Image from "next/image"
+import Link from "next/link"
+import { useRouter } from "next/navigation"
+import { useEffect, useState } from "react"
 import toast from "react-hot-toast"
 
 interface ProductCardProps {
@@ -25,544 +16,284 @@ interface ProductCardProps {
   loading?: boolean
 }
 
-const ProductCard: React.FC<ProductCardProps> = ({ data, loading = false }) => {
-  const router = useRouter()
-  const { addToCart } = useCartStore()
+function formatProductWeight(weight?: number, unit?: string) {
+  if (!weight) return null
+  const normalizedUnit = unit?.trim().toLowerCase() ?? ""
 
-  const [isHovered, setIsHovered] = useState(false)
-  const [imageLoading, setImageLoading] = useState(true)
-  const [isWishlisted, setIsWishlisted] = useState(false)
-  const [isClient, setIsClient] = useState(false)
-  const { addToWishlist, removeFromWishlist, isInWishlist, status } =
-    useWishlistStore()
-
-  useEffect(() => {
-    setIsClient(true)
-    setIsWishlisted(isInWishlist(data.id))
-  }, [isInWishlist, data.id])
-
-  const toggleWishlist = async (e: React.MouseEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-
-    if (status === "loading") return
-
-    try {
-      if (isWishlisted) {
-        await removeFromWishlist(data.id)
-        toast.success("Removed from wishlist")
-      } else {
-        await addToWishlist(data)
-        toast.success("Added to wishlist")
-      }
-      setIsWishlisted(!isWishlisted)
-    } catch (error) {
-      toast.error("Failed to update wishlist")
-    }
+  if (normalizedUnit === "kg" && weight < 1) {
+    return `${Math.round(weight * 1_000)} g`
   }
 
-  if (!isClient) return null
+  const formattedWeight = formatWeight(weight)
+  return normalizedUnit
+    ? `${formattedWeight} ${normalizedUnit}`
+    : formattedWeight
+}
+
+function formatCardPrice(amount?: number | null) {
+  if (amount === undefined || amount === null) return "Price unavailable"
+  return `GHS ${amount.toFixed(2)}`
+}
+
+const ProductCard = ({ data, loading = false }: ProductCardProps) => {
+  const router = useRouter()
+  const { cart, addToCart, updateCartItem, removeFromCart } = useCartStore()
+  const { addToWishlist, removeFromWishlist, isInWishlist, status } =
+    useWishlistStore()
+  const [isWishlisted, setIsWishlisted] = useState(false)
+  const [imageLoading, setImageLoading] = useState(true)
+
+  useEffect(() => {
+    setIsWishlisted(isInWishlist(data.id))
+  }, [data.id, isInWishlist])
 
   if (loading) {
     return (
-      <div className="w-full max-w-xs mx-auto bg-white rounded-lg shadow-sm overflow-hidden border border-gray-100 hover:shadow-md transition-shadow">
-        <Skeleton className="w-full aspect-square rounded-t-lg" />
-        <div className="p-4 space-y-3">
-          <Skeleton className="h-4 w-3/4" />
-          <Skeleton className="h-3 w-1/2" />
-          <div className="flex justify-between items-center">
-            <Skeleton className="h-3 w-1/3" />
-            <div className="flex space-x-1">
-              {[...Array(5)].map((_, i) => (
-                <Skeleton key={i} className="h-3 w-3 rounded-full" />
-              ))}
-            </div>
+      <div className="h-full w-full overflow-hidden rounded-xl border border-gray-200 bg-white p-3">
+        <Skeleton className="aspect-[4/3] w-full rounded-lg" />
+        <div className="space-y-3 pb-1 pt-3">
+          <Skeleton className="h-3 w-24" />
+          <Skeleton className="h-6 w-3/4" />
+          <div className="flex justify-between">
+            <Skeleton className="h-5 w-16" />
+            <Skeleton className="h-5 w-24" />
           </div>
-          <div className="flex justify-between items-center pt-2">
-            <Skeleton className="h-5 w-1/3" />
-            <Skeleton className="h-8 w-8 rounded-full" />
+          <div className="flex items-end justify-between border-t border-gray-100 pt-3">
+            <Skeleton className="h-7 w-28" />
+            <Skeleton className="h-10 w-10 rounded-lg" />
           </div>
         </div>
       </div>
     )
   }
 
-  const variants = data?.variants || []
-  const firstVariant = variants[0] || null
-  const discount = data.isInStock === "out-of-stock" ? null : data.discount
-  const isOutOfStock = data.isInStock === "out-of-stock"
-  const primaryImage =
-    data?.imageUrl || (data.images?.length ? data.images[0]?.url : "")
-  const secondaryImage = data?.images?.length > 1 ? data.images[1]?.url : null
-  const hasDiscount = discount && firstVariant?.discountedPrice
-  const partnerName = data?.partner?.brand || data?.partner?.owner || ""
+  const variants = data.variants ?? []
+  const firstVariant = variants[0]
+  const isOutOfStock = data.isInStock === "out-of-stock" || data.quantity <= 0
+  const discount = isOutOfStock ? null : data.discount
+  const hasDiscount = Boolean(discount && firstVariant?.discountedPrice)
+  const primaryImage = data.imageUrl || data.images?.[0]?.url || ""
+  const productHref = data.slug ? `/products/${data.slug}` : "/products"
+  const weightLabel = formatProductWeight(
+    firstVariant?.weight,
+    firstVariant?.unit,
+  )
+  const rating = data.rating
+    ? Math.min(5, Math.max(0, Math.round(data.rating)))
+    : null
+  const partnerName = data.partner?.brand || data.partner?.owner
+  const existingCartItem = firstVariant
+    ? cart.find((item) => item.variantId === firstVariant.id)
+    : undefined
+  const cartQuantity = existingCartItem?.quantity ?? 0
 
-  const renderStars = (rating: number) => {
-    return [...Array(5)].map((_, i) => (
-      <StarIcon
-        key={i}
-        className={`size-3 ${i < rating ? "text-yellow-500" : "text-gray-300"}`}
-      />
-    ))
-  }
+  const toggleWishlist = async () => {
+    if (status === "loading") return
 
-  const handleAddToCartClick = (e: React.MouseEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-
-    if (data.variants.length === 1) {
-      const variant = data.variants[0]
-      addToCart({
-        variantId: variant.id,
-        productId: data.id,
-        weight: variant.weight,
-        price: variant.discountedPrice || variant.price,
-        unit: variant.unit,
-        product: data,
-        quantity: 1,
-      })
-      toast.success("Added to cart")
-    } else {
-      router.push(`/products/${data.slug}`)
+    try {
+      if (isWishlisted) {
+        await removeFromWishlist(data.id)
+        setIsWishlisted(false)
+        toast.success("Removed from wishlist")
+      } else {
+        await addToWishlist(data)
+        setIsWishlisted(true)
+        toast.success("Added to wishlist")
+      }
+    } catch {
+      toast.error("Failed to update wishlist")
     }
   }
 
+  const handleAddToCart = () => {
+    if (isOutOfStock) return
+
+    if (variants.length !== 1) {
+      router.push(productHref)
+      return
+    }
+
+    const variant = variants[0]
+    addToCart({
+      variantId: variant.id,
+      productId: data.id,
+      weight: variant.weight,
+      price: variant.discountedPrice || variant.price,
+      unit: variant.unit,
+      product: data,
+      quantity: 1,
+    })
+    toast.success("Added to cart")
+  }
+
+  const handleQuantityChange = (change: -1 | 1) => {
+    if (!firstVariant || !existingCartItem) return
+
+    if (change === -1 && cartQuantity === 1) {
+      removeFromCart(firstVariant.id)
+      return
+    }
+
+    if (change === 1 && cartQuantity >= data.quantity) return
+    updateCartItem(firstVariant.id, change)
+  }
+
   return (
-    <TooltipProvider>
-      <Link
-        href={`/products/${data?.slug}`}
-        className="group relative block w-full h-full"
-        onMouseEnter={() => setIsHovered(true)}
-        onMouseLeave={() => setIsHovered(false)}
-      >
-        {/* Badges - Top Left */}
-        <div className="absolute top-2 left-2 z-20 flex flex-col space-y-1">
+    <article className="flex h-full w-full flex-col overflow-hidden rounded-xl border border-gray-200 bg-white p-3 transition-colors hover:border-green-300">
+      <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-gray-50">
+        <Link
+          href={productHref}
+          className="absolute inset-0 z-10"
+          aria-label={`View ${data.title}`}
+        />
+
+        {imageLoading && primaryImage && (
+          <div className="absolute inset-0 animate-pulse bg-gray-100" />
+        )}
+
+        {primaryImage ? (
+          <Image
+            src={primaryImage}
+            alt={data.title}
+            fill
+            sizes="(max-width: 640px) 90vw, (max-width: 1024px) 45vw, 280px"
+            className={`object-contain p-3 ${
+              imageLoading ? "opacity-0" : "opacity-100"
+            }`}
+            onLoad={() => setImageLoading(false)}
+          />
+        ) : (
+          <div className="flex h-full items-center justify-center text-green-200">
+            <Leaf className="h-16 w-16" />
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={toggleWishlist}
+          disabled={status === "loading"}
+          className="absolute right-2.5 top-2.5 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 bg-white text-green-800 transition-colors hover:border-green-300 hover:bg-green-50 disabled:cursor-wait disabled:opacity-60"
+          aria-label={isWishlisted ? "Remove from wishlist" : "Add to wishlist"}
+          aria-pressed={isWishlisted}
+        >
+          <Heart
+            className={`h-5 w-5 ${
+              isWishlisted ? "fill-green-800" : "fill-white"
+            }`}
+          />
+        </button>
+
+        <div className="absolute left-3 top-3 z-20 flex flex-col gap-1">
           {isOutOfStock ? (
-            <Badge variant="outline" className="bg-gray-100 text-gray-800">
+            <span className="rounded-md bg-gray-800 px-2 py-1 text-[10px] font-semibold text-white">
               Out of stock
-            </Badge>
+            </span>
           ) : discount ? (
-            <Badge className="bg-red-500 text-white">{discount}% OFF</Badge>
+            <span className="rounded-md bg-amber-500 px-2 py-1 text-[10px] font-semibold text-white">
+              {discount}% OFF
+            </span>
           ) : null}
         </div>
+      </div>
 
-        {/* Wishlist Button - Top Right */}
-        <Tooltip>
-          <TooltipTrigger asChild>
+      <div className="flex flex-1 flex-col pb-1 pt-3">
+        {partnerName && (
+          <p className="mb-1 truncate text-[9px] font-mono uppercase tracking-wide text-gray-500">
+            {partnerName}
+          </p>
+        )}
+
+        <Link href={productHref} className="w-fit max-w-full">
+          <h3 className="line-clamp-2 min-h-12 text-lg font-semibold leading-6 text-gray-900 transition-colors hover:text-green-800">
+            {data.title}
+          </h3>
+        </Link>
+
+        <div className="mt-2 w-fit max-w-full text-xs font-medium text-green-700">
+          <span className="flex items-center gap-1.5 truncate">
+            <Leaf className="h-3.5 w-3.5 flex-shrink-0" />
+            <span className="truncate">{data.categoryName}</span>
+          </span>
+        </div>
+
+        <div className="mt-3 flex min-h-5 items-center justify-between gap-2">
+          <p className="whitespace-nowrap text-sm font-medium text-gray-500">
+            {weightLabel ?? "Multiple sizes"}
+          </p>
+          {rating && (
+            <div
+              className="flex items-center gap-1 text-xs font-medium text-gray-600"
+              aria-label={`${rating} out of 5 stars`}
+            >
+              <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+              <span>{rating.toFixed(1)}</span>
+            </div>
+          )}
+        </div>
+
+        <div className="mt-auto flex items-end justify-between gap-3 border-t border-gray-100 pt-3">
+          <div className="min-w-0">
+            <p className="truncate text-lg font-bold text-green-900">
+              {formatCardPrice(
+                hasDiscount
+                  ? firstVariant?.discountedPrice
+                  : firstVariant?.price,
+              )}
+            </p>
+            {hasDiscount && (
+              <p className="mt-0.5 text-xs font-medium text-gray-400 line-through">
+                {formatCardPrice(firstVariant?.price)}
+              </p>
+            )}
+          </div>
+
+          {firstVariant && cartQuantity > 0 ? (
+            <div
+              className="flex h-10 flex-shrink-0 items-center overflow-hidden rounded-lg border border-green-800 bg-white text-green-900"
+              aria-label={`${cartQuantity} ${data.title} in cart`}
+            >
+              <button
+                type="button"
+                onClick={() => handleQuantityChange(-1)}
+                className="flex h-full w-9 items-center justify-center transition-colors hover:bg-green-50"
+                aria-label={`Remove one ${data.title}`}
+              >
+                <Minus className="h-4 w-4" />
+              </button>
+              <span className="min-w-7 text-center text-sm font-semibold tabular-nums">
+                {cartQuantity}
+              </span>
+              <button
+                type="button"
+                onClick={() => handleQuantityChange(1)}
+                disabled={cartQuantity >= data.quantity}
+                className="flex h-full w-9 items-center justify-center transition-colors hover:bg-green-50 disabled:cursor-not-allowed disabled:opacity-35"
+                aria-label={`Add one more ${data.title}`}
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+            </div>
+          ) : (
             <button
-              onClick={toggleWishlist}
-              className="absolute top-2 right-2 z-20 p-2 rounded-full bg-white/90 backdrop-blur-sm shadow-sm hover:bg-white transition-all hover:scale-110"
+              type="button"
+              onClick={handleAddToCart}
+              disabled={isOutOfStock || variants.length === 0}
+              className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-green-900 text-white transition-colors hover:bg-green-800 disabled:cursor-not-allowed disabled:bg-gray-300"
               aria-label={
-                isWishlisted ? "Remove from wishlist" : "Add to wishlist"
+                isOutOfStock
+                  ? "Out of stock"
+                  : variants.length === 0
+                    ? "No purchase option available"
+                    : "Add to cart"
               }
             >
-              <Heart
-                className={`w-4 h-4 transition-colors ${
-                  isWishlisted
-                    ? "fill-red-500 text-red-500"
-                    : "text-gray-600 hover:text-red-500"
-                }`}
-              />
+              <Plus className="h-5 w-5" />
             </button>
-          </TooltipTrigger>
-          <TooltipContent side="left">
-            <p>{isWishlisted ? "Remove from wishlist" : "Add to wishlist"}</p>
-          </TooltipContent>
-        </Tooltip>
-
-        {/* Product Card Container */}
-        <div className="bg-white w-full h-full rounded-lg flex flex-col p-3 border border-gray-100 hover:shadow-md transition-all duration-300 overflow-hidden group-hover:border-gray-200">
-          {/* Image Section */}
-          <div className="w-full aspect-square relative bg-gray-50 rounded-lg overflow-hidden mb-3">
-            {imageLoading && (
-              <div className="absolute inset-0 bg-gradient-to-br from-gray-100 to-gray-200 animate-pulse" />
-            )}
-            <Image
-              src={primaryImage}
-              alt={data?.title}
-              fill
-              className={`object-contain transition-opacity duration-300 ${
-                imageLoading ? "opacity-0" : "opacity-100"
-              } ${data?.images?.length > 1 ? "group-hover:opacity-0" : ""}`}
-              onLoad={() => setImageLoading(false)}
-              sizes="(max-width: 640px) 100vw, (max-width: 768px) 50vw, (max-width: 1024px) 33vw, 25vw"
-              priority={false}
-            />
-
-            {secondaryImage && (
-              <Image
-                src={secondaryImage}
-                alt={data?.title}
-                fill
-                className={`object-contain transition-opacity duration-300 ${
-                  isHovered ? "opacity-100" : "opacity-0"
-                }`}
-                sizes="(max-width: 640px) 100vw, (max-width: 768px) 50vw, (max-width: 1024px) 33vw, 25vw"
-                priority={false}
-              />
-            )}
-          </div>
-
-          {/* Product Details Section */}
-          <div className="flex flex-col flex-grow">
-            {partnerName && (
-              <div className="mb-1 flex items-center">
-                <span className="text-xs font-medium text-gray-600 bg-gray-100 px-2 py-1 rounded-full">
-                  {partnerName}
-                </span>
-              </div>
-            )}
-
-            <h3 className="font-medium text-gray-900 line-clamp-2 text-sm lg:text-base min-h-[40px] mb-1">
-              {data?.title}
-            </h3>
-
-            <p className="text-xs text-blue-500 font-medium capitalize mb-2">
-              {data?.categoryName}
-            </p>
-
-            <div className="flex justify-between items-center mt-auto">
-              {firstVariant?.weight > 0 && (
-                <div className="flex items-center">
-                  <p className="text-xs text-gray-500">
-                    {formatWeight(firstVariant?.weight)}
-                    {firstVariant?.unit || ""}
-                  </p>
-                </div>
-              )}
-              <div className="flex items-center">
-                {renderStars(4)}
-                <span className="text-xs text-gray-500 ml-1">(24)</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Price Section */}
-          <div className="mt-3">
-            <div className="flex justify-between items-center">
-              <div className="flex flex-col">
-                {hasDiscount ? (
-                  <>
-                    <span className="text-lg font-bold text-gray-900">
-                      {formatCurrency(firstVariant.discountedPrice, "GHS")}
-                    </span>
-                    <span className="text-xs text-gray-400 font-medium line-through">
-                      {formatCurrency(firstVariant.price, "GHS")}
-                    </span>
-                  </>
-                ) : (
-                  <span className="text-lg font-bold text-gray-900">
-                    {formatCurrency(firstVariant?.price, "GHS")}
-                  </span>
-                )}
-              </div>
-
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    className={`rounded-full p-2 text-white flex justify-center items-center transition-all ${
-                      isOutOfStock
-                        ? "bg-gray-400 cursor-not-allowed"
-                        : "bg-green-600 hover:bg-green-700 group-hover:scale-110"
-                    }`}
-                    aria-label="Add to cart"
-                    onClick={handleAddToCartClick}
-                    disabled={isOutOfStock}
-                  >
-                    <Plus className="w-4 h-4" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent>
-                  <p>{isOutOfStock ? "Out of stock" : "Add to cart"}</p>
-                </TooltipContent>
-              </Tooltip>
-            </div>
-          </div>
+          )}
         </div>
-      </Link>
-    </TooltipProvider>
+      </div>
+    </article>
   )
 }
 
 export default ProductCard
-
-// "use client"
-
-// import Image from "next/image"
-// import React, { useState, useEffect } from "react"
-// import { StarIcon } from "@heroicons/react/16/solid"
-// import { useRouter } from "next/navigation"
-// import { Product } from "@/types" // Make sure this path is correct
-// import { Badge } from "@/components/ui/badge"
-// import { formatCurrency } from "@/lib/utils" // Make sure this path is correct
-// import { formatWeight } from "@/lib/formatWeight" // Make sure this path is correct
-// import { Plus, Heart } from "lucide-react"
-// import Link from "next/link"
-// import { useCartStore, useWishlistStore } from "@/store" // Make sure this path is correct
-// import { Skeleton } from "@/components/ui/skeleton"
-// import {
-//   Tooltip,
-//   TooltipContent,
-//   TooltipProvider,
-//   TooltipTrigger,
-// } from "@/components/ui/tooltip"
-// import toast from "react-hot-toast"
-
-// interface ProductCardProps {
-//   data: Product
-// }
-
-// const ProductCard: React.FC<ProductCardProps> = ({ data }) => {
-//   const router = useRouter()
-//   const { addToCart } = useCartStore()
-//   const { addToWishlist, removeFromWishlist, isInWishlist, status } =
-//     useWishlistStore()
-
-//   const [isHovered, setIsHovered] = useState(false)
-//   const [imageLoading, setImageLoading] = useState(true)
-//   const [isWishlisted, setIsWishlisted] = useState(false)
-//   const [isClient, setIsClient] = useState(false)
-
-//   useEffect(() => {
-//     setIsClient(true)
-//     // Ensure data.id exists before checking wishlist
-//     if (data?.id) {
-//       setIsWishlisted(isInWishlist(data.id))
-//     }
-//   }, [isInWishlist, data?.id])
-
-//   // Use a skeleton for server-side rendering and initial hydration
-//   // to prevent layout shifts and errors.
-//   if (!isClient || !data) {
-//     return (
-//       <div className="w-full max-w-xs mx-auto bg-white rounded-lg shadow-sm overflow-hidden border border-gray-100">
-//         <Skeleton className="w-full aspect-square rounded-t-lg" />
-//         <div className="p-4 space-y-3">
-//           <Skeleton className="h-4 w-3/4" />
-//           <Skeleton className="h-5 w-1/3" />
-//         </div>
-//       </div>
-//     )
-//   }
-
-//   // --- SAFE DATA DERIVATION ---
-//   // All logic to determine what to display is handled safely here.
-
-//   const firstVariant = data.variants?.[0]
-//   const isOutOfStock = data.isInStock === "out-of-stock" || !firstVariant
-
-//   const priceToDisplay = firstVariant?.discountedPrice ?? firstVariant?.price
-//   const originalPrice = firstVariant?.discountedPrice
-//     ? firstVariant.price
-//     : null
-
-//   const primaryImage =
-//     data.imageUrl || data.images?.[0]?.url || "/images/placeholder.png"
-//   const secondaryImage =
-//     data.images && data.images.length > 1 ? data.images[1]?.url : null
-
-//   const partnerName = data.partner?.brand || data.partner?.owner || ""
-
-//   // --- HANDLER FUNCTIONS ---
-//   // Your existing handlers are preserved.
-
-//   const toggleWishlist = async (e: React.MouseEvent) => {
-//     e.preventDefault()
-//     e.stopPropagation()
-//     if (status === "loading") return
-//     try {
-//       if (isWishlisted) {
-//         await removeFromWishlist(data.id)
-//         toast.success("Removed from wishlist")
-//       } else {
-//         await addToWishlist(data)
-//         toast.success("Added to wishlist")
-//       }
-//       setIsWishlisted(!isWishlisted)
-//     } catch (error) {
-//       toast.error("Failed to update wishlist")
-//     }
-//   }
-
-//   const handleAddToCartClick = (e: React.MouseEvent) => {
-//     e.preventDefault()
-//     e.stopPropagation()
-
-//     if (!firstVariant) {
-//       toast.error("This product is currently unavailable.")
-//       return
-//     }
-
-//     if (data.variants.length === 1) {
-//       addToCart({
-//         variantId: firstVariant.id,
-//         productId: data.id,
-//         weight: firstVariant.weight,
-//         price: firstVariant.discountedPrice || firstVariant.price,
-//         unit: firstVariant.unit,
-//         product: data,
-//         quantity: 1,
-//       })
-//       toast.success("Added to cart")
-//     } else {
-//       router.push(`/products/${data.slug}`)
-//     }
-//   }
-
-//   const renderStars = (rating: number) => {
-//     return [...Array(5)].map((_, i) => (
-//       <StarIcon
-//         key={i}
-//         className={`size-3 ${i < rating ? "text-yellow-500" : "text-gray-300"}`}
-//       />
-//     ))
-//   }
-
-//   return (
-//     <TooltipProvider>
-//       <Link
-//         href={`/products/${data.slug}`}
-//         className="group relative block w-full h-full"
-//         onMouseEnter={() => setIsHovered(true)}
-//         onMouseLeave={() => setIsHovered(false)}
-//       >
-//         <div className="absolute top-2 left-2 z-20 flex flex-col space-y-1">
-//           {isOutOfStock && (
-//             <Badge variant="outline" className="bg-gray-100 text-gray-800">
-//               Out of stock
-//             </Badge>
-//           )}
-//           {originalPrice && data.discount > 0 && (
-//             <Badge className="bg-red-500 text-white">
-//               {data.discount}% OFF
-//             </Badge>
-//           )}
-//         </div>
-
-//         <Tooltip>
-//           <TooltipTrigger asChild>
-//             <button
-//               onClick={toggleWishlist}
-//               className="absolute top-2 right-2 z-20 p-2 rounded-full bg-white/90 backdrop-blur-sm shadow-sm hover:bg-white transition-all hover:scale-110"
-//               aria-label={
-//                 isWishlisted ? "Remove from wishlist" : "Add to wishlist"
-//               }
-//             >
-//               <Heart
-//                 className={`w-4 h-4 transition-colors ${
-//                   isWishlisted
-//                     ? "fill-red-500 text-red-500"
-//                     : "text-gray-600 hover:text-red-500"
-//                 }`}
-//               />
-//             </button>
-//           </TooltipTrigger>
-//           <TooltipContent side="left">
-//             <p>{isWishlisted ? "Remove from wishlist" : "Add to wishlist"}</p>
-//           </TooltipContent>
-//         </Tooltip>
-
-//         <div className="bg-white w-full h-full rounded-lg flex flex-col p-3 border border-gray-100 hover:shadow-md transition-all duration-300 overflow-hidden group-hover:border-gray-200">
-//           <div className="w-full aspect-square relative bg-gray-50 rounded-lg overflow-hidden mb-3">
-//             {imageLoading && (
-//               <div className="absolute inset-0 bg-gray-100 animate-pulse" />
-//             )}
-//             <Image
-//               src={primaryImage}
-//               alt={data.title}
-//               fill
-//               className={`object-contain transition-opacity duration-300 ${
-//                 imageLoading ? "opacity-0" : "opacity-100"
-//               } ${secondaryImage ? "group-hover:opacity-0" : ""}`}
-//               onLoad={() => setImageLoading(false)}
-//               sizes="(max-width: 640px) 100vw, (max-width: 768px) 50vw, (max-width: 1024px) 33vw, 25vw"
-//             />
-//             {secondaryImage && (
-//               <Image
-//                 src={secondaryImage}
-//                 alt={data.title}
-//                 fill
-//                 className={`object-contain transition-opacity duration-300 ${
-//                   isHovered ? "opacity-100" : "opacity-0"
-//                 }`}
-//                 sizes="(max-width: 640px) 100vw, (max-width: 768px) 50vw, (max-width: 1024px) 33vw, 25vw"
-//               />
-//             )}
-//           </div>
-
-//           <div className="flex flex-col flex-grow">
-//             {partnerName && (
-//               <div className="mb-1">
-//                 <span className="text-xs font-medium text-gray-600 bg-gray-100 px-2 py-1 rounded-full">
-//                   {partnerName}
-//                 </span>
-//               </div>
-//             )}
-//             <h3 className="font-medium text-gray-900 line-clamp-2 text-sm lg:text-base min-h-[40px] mb-1">
-//               {data.title}
-//             </h3>
-//             <p className="text-xs text-blue-500 font-medium capitalize mb-2">
-//               {data.categoryName}
-//             </p>
-//             <div className="flex justify-between items-center mt-auto">
-//               {firstVariant?.weight > 0 && (
-//                 <p className="text-xs text-gray-500">
-//                   {formatWeight(firstVariant.weight)}
-//                   {firstVariant.unit || ""}
-//                 </p>
-//               )}
-//               <div className="flex items-center">
-//                 {renderStars(data.rating || 4)}
-//                 <span className="text-xs text-gray-500 ml-1">(24)</span>
-//               </div>
-//             </div>
-//           </div>
-
-//           <div className="mt-3">
-//             <div className="flex justify-between items-center">
-//               <div className="flex flex-col">
-//                 {priceToDisplay !== undefined && priceToDisplay !== null ? (
-//                   <>
-//                     <span className="text-lg font-bold text-gray-900">
-//                       {formatCurrency(priceToDisplay, "GHS")}
-//                     </span>
-//                     {originalPrice !== null && (
-//                       <span className="text-xs text-gray-400 font-medium line-through">
-//                         {formatCurrency(originalPrice, "GHS")}
-//                       </span>
-//                     )}
-//                   </>
-//                 ) : (
-//                   <span className="text-sm font-medium text-gray-500">
-//                     Price unavailable
-//                   </span>
-//                 )}
-//               </div>
-//               <Tooltip>
-//                 <TooltipTrigger asChild>
-//                   <button
-//                     className={`rounded-full p-2 text-white flex justify-center items-center transition-all ${
-//                       isOutOfStock
-//                         ? "bg-gray-400 cursor-not-allowed"
-//                         : "bg-green-600 hover:bg-green-700 group-hover:scale-110"
-//                     }`}
-//                     aria-label="Add to cart"
-//                     onClick={handleAddToCartClick}
-//                     disabled={isOutOfStock}
-//                   >
-//                     <Plus className="w-4 h-4" />
-//                   </button>
-//                 </TooltipTrigger>
-//                 <TooltipContent>
-//                   <p>{isOutOfStock ? "Out of stock" : "Add to cart"}</p>
-//                 </TooltipContent>
-//               </Tooltip>
-//             </div>
-//           </div>
-//         </div>
-//       </Link>
-//     </TooltipProvider>
-//   )
-// }
-
-// export default ProductCard

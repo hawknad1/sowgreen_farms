@@ -1,37 +1,58 @@
-"use client"
+import { auth } from "@/auth"
 import AdminOrderDetailCard from "@/components/admin/orders/AdminOrderDetailCard"
-import { Order } from "@/types"
-import React, { useEffect, useState } from "react"
+import prisma from "@/lib/prismadb"
+import type { Order } from "@/types"
+import { notFound, redirect } from "next/navigation"
 
-const OrderDetailPage = ({ params }: { params: { id: string } }) => {
-  const [order, setOrder] = useState<Order | null>(null)
-  const [loading, setLoading] = useState(true)
+export const dynamic = "force-dynamic"
 
-  useEffect(() => {
-    async function getOrderDetail() {
-      try {
-        const res = await fetch(`/api/orders/${params.id}`, {
-          method: "GET",
-          cache: "no-store",
-        })
+export default async function OrderDetailPage({
+  params,
+}: {
+  params: Promise<{ id: string }>
+}) {
+  const session = await auth()
+  const email = session?.user?.email?.trim()
+  if (!email) redirect("/sign-in?callbackUrl=/admin/orders")
 
-        if (res.ok) {
-          const orderDetail = await res.json()
-          setOrder(orderDetail)
-          setLoading(false)
-        }
-      } catch (error) {
-        console.log(error)
-      }
-    }
-    getOrderDetail()
-  }, [params.id])
+  const { id } = await params
+  if (!/^[a-f\d]{24}$/i.test(id)) notFound()
+
+  const [actor, order] = await Promise.all([
+    prisma.user.findUnique({
+      where: { email },
+      select: { role: true },
+    }),
+    prisma.order.findUnique({
+      where: { id },
+      include: {
+        shippingAddress: true,
+        dispatchRider: true,
+        products: {
+          include: {
+            product: {
+              include: {
+                partner: true,
+                variants: true,
+              },
+            },
+          },
+        },
+      },
+    }),
+  ])
+
+  if (actor?.role !== "admin" && actor?.role !== "supervisor") {
+    redirect("/")
+  }
+  if (!order) notFound()
+
+  // Match the JSON shape previously returned by /api/orders/[id].
+  const serializedOrder = JSON.parse(JSON.stringify(order)) as Order
 
   return (
-    <div className="h-screen">
-      <AdminOrderDetailCard orders={order} />
-    </div>
+    <main className="min-h-screen bg-gray-50">
+      <AdminOrderDetailCard orders={serializedOrder} />
+    </main>
   )
 }
-
-export default OrderDetailPage

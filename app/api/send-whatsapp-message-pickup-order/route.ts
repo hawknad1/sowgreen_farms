@@ -11,6 +11,7 @@ import {
   prepareOrderPickupDetails,
 } from "@/lib/twilio/prepareOrderDetails"
 import { Staff } from "@/types"
+import prisma from "@/lib/prismadb"
 
 const accountSid = process.env.TWILIO_ACCOUNT_SID!
 const authToken = process.env.TWILIO_AUTH_TOKEN!
@@ -161,19 +162,23 @@ export async function POST(req: NextRequest) {
 
 async function fetchStaff(): Promise<Staff[]> {
   try {
-    // Replace with your actual MongoDB query
-    const response = await fetch(
-      `${process.env.NEXT_PUBLIC_BASE_URL}/api/management/staff`,
-      { method: "GET", cache: "no-store" }
-    )
-    if (!response.ok) throw new Error("Failed to fetch staff")
-    return await response.json()
+    const workers = await prisma.staff.findMany({
+      where: { jobTitle: { contains: "support", mode: "insensitive" } },
+      select: { fullName: true, phone: true },
+      take: 2,
+    })
+    if (workers.length > 0) return workers as Staff[]
+
+    const fallbackWorkers = await prisma.staff.findMany({
+      select: { fullName: true, phone: true },
+      take: 2,
+    })
+    return fallbackWorkers as Staff[]
   } catch (error) {
-    console.error("Error fetching workers:", error)
-    // Return fallback workers if fetch fails
-    return [
-      { fullName: "Xornam", phone: "0546729407" },
-      { fullName: "Samira", phone: "0504608448" },
-    ]
+    console.error(
+      "Unable to load notification contacts",
+      error instanceof Error ? error.message : "Unknown database error"
+    )
+    return []
   }
 }

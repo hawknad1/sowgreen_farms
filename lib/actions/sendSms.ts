@@ -1,19 +1,23 @@
-import { whatsAppOrderLink } from "@/app/(root)/checkout/WhatsappOrderLink"
+import { getWhatsAppOrderUrl } from "@/app/(root)/checkout/WhatsappOrderLink"
 
 export async function sendSms(order: any) {
   // Fix: Pass the order as an object with the expected structure
-  const message = whatsAppOrderLink({ order })
-  console.log(message, "WHATSAPP LINK")
+  const message = getWhatsAppOrderUrl(order)
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  }
+  if (process.env.INTERNAL_API_KEY) {
+    headers["x-internal-api-key"] = process.env.INTERNAL_API_KEY
+  }
 
   try {
     const response = await fetch("/api/sendSms", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
+      headers,
       body: JSON.stringify({
         to: order?.shippingAddress?.phone,
-        message: message.props.children[1].props.href, // Extract the WhatsApp link
+        message,
       }),
     })
 

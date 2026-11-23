@@ -928,12 +928,11 @@ const EditShippingDetails = ({ order, customer }: ShippingProps) => {
           // Use the saved delivery fee from the order
           setDeliveryFee(order.deliveryFee)
 
-          // Check if it's a manual fee (different from city default)
-          if (
-            order?.shippingAddress?.city &&
-            cityDeliveryPrices[order.shippingAddress.city] &&
-            order.deliveryFee !== cityDeliveryPrices[order.shippingAddress.city]
-          ) {
+          // Treat as manual when city has no mapped fee OR differs from mapped fee.
+          const mappedFee = order?.shippingAddress?.city
+            ? cityDeliveryPrices[order.shippingAddress.city]
+            : undefined
+          if (mappedFee === undefined || order.deliveryFee !== mappedFee) {
             setIsManualFee(true)
           }
         } else if (
@@ -975,11 +974,16 @@ const EditShippingDetails = ({ order, customer }: ShippingProps) => {
     if (isManualFee) return
 
     // Calculate fee for home delivery
-    if (selectedCity && cityDeliveryPrices[selectedCity]) {
+    if (!selectedCity) return
+
+    if (cityDeliveryPrices[selectedCity] !== undefined) {
       newFee = cityDeliveryPrices[selectedCity]
+      setDeliveryFee(newFee)
+      return
     }
 
-    setDeliveryFee(newFee)
+    // City not in static map: keep persisted fee instead of forcing 0.
+    setIsManualFee(true)
   }, [
     selectedCity,
     deliveryMethod,

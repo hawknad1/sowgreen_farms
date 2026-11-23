@@ -1,6 +1,24 @@
 // app/api/orders/[orderId]/messages/route.ts
 import prisma from "@/lib/prismadb"
 import { NextResponse } from "next/server"
+import { requireUser } from "@/lib/api/authz"
+
+async function authorizeOrder(email: string, orderId: string) {
+  const actor = await prisma.user.findUnique({
+    where: { email },
+    select: { id: true, role: true },
+  })
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    select: { id: true, userId: true },
+  })
+  const privileged = actor?.role === "admin" || actor?.role === "supervisor"
+  return {
+    allowed: Boolean(actor && order && (privileged || actor.id === order.userId)),
+    privileged,
+    orderExists: Boolean(order),
+  }
+}
 
 // export async function GET(
 //   req: Request,
@@ -21,11 +39,19 @@ import { NextResponse } from "next/server"
 //   }
 // }
 
-export async function GET(
-  req: Request,
-  { params }: { params: { id: string } }
-) {
+export async function GET(req: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params
   try {
+    const userResult = await requireUser()
+    if (!userResult.ok) return userResult.response
+    const access = await authorizeOrder(userResult.email, params.id)
+    if (!access.orderExists) {
+      return NextResponse.json({ error: "Order not found" }, { status: 404 })
+    }
+    if (!access.allowed) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
+
     // Get both special notes and whatsapp messages
     const order = await prisma.order.findUnique({
       where: { id: params.id },
@@ -96,11 +122,12 @@ export async function GET(
 //   }
 // }
 
-export async function POST(
-  req: Request,
-  { params }: { params: { id: string } }
-) {
+export async function POST(req: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params
   try {
+    const userResult = await requireUser()
+    if (!userResult.ok) return userResult.response
+
     // Validate order ID
     if (!params.id || params.id.length !== 24) {
       return NextResponse.json(
@@ -109,10 +136,7 @@ export async function POST(
       )
     }
 
-    const { content, sender } = await req.json()
-
-    console.log(content, "content")
-    console.log(sender, "sender")
+    const { content } = await req.json()
 
     // Validate required fields
     if (!content || typeof content !== "string") {
@@ -122,22 +146,14 @@ export async function POST(
       )
     }
 
-    if (!sender || !["customer", "admin"].includes(sender)) {
-      return NextResponse.json(
-        { error: "Sender must be either 'customer' or 'admin'" },
-        { status: 400 }
-      )
-    }
-
-    // Verify order exists
-    const orderExists = await prisma.order.findUnique({
-      where: { id: params.id },
-      select: { id: true },
-    })
-
-    if (!orderExists) {
+    const access = await authorizeOrder(userResult.email, params.id)
+    if (!access.orderExists) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 })
     }
+    if (!access.allowed) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
+    const sender = access.privileged ? "admin" : "customer"
 
     // Create message
     const message = await prisma.whatsappMessage.create({

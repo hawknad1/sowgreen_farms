@@ -1,10 +1,12 @@
 import prisma from "@/lib/prismadb"
 import { NextResponse } from "next/server"
+import { requireRole } from "@/lib/api/authz"
 
-export async function PUT(
-  req: Request,
-  { params }: { params: { id: string } }
-) {
+export async function PUT(req: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params
+  const roleResult = await requireRole(["admin", "supervisor"])
+  if (!roleResult.ok) return roleResult.response
+
   const id = params.id
   try {
     const { region, city, address } = await req.json()
@@ -31,10 +33,11 @@ export async function PUT(
   }
 }
 
-export async function DELETE(
-  req: Request,
-  { params }: { params: { id: string } }
-) {
+export async function DELETE(req: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params
+  const roleResult = await requireRole(["admin", "supervisor"])
+  if (!roleResult.ok) return roleResult.response
+
   const { id } = params
   try {
     const deleteLocation = await prisma.pickupLocations.delete({

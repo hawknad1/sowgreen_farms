@@ -18,7 +18,9 @@ import Link from "next/link"
 import { UserDetailType } from "@/types"
 import UpdateBalanceDialog from "./UpdatedBalanceDialog"
 
-export const columns: ColumnDef<UserDetailType>[] = [
+export const createCustomerColumns = (
+  onBalanceUpdated: (customerId: string, balance: number) => void,
+): ColumnDef<UserDetailType>[] => [
   {
     id: "select",
     header: ({ table }) => (
@@ -65,21 +67,22 @@ export const columns: ColumnDef<UserDetailType>[] = [
     cell: ({ row }) => <div className="lowercase">{row.getValue("email")}</div>,
   },
   {
+    id: "address",
     accessorKey: "orders",
     header: "Address",
     cell: ({ row }) => {
-      const orders = row.getValue("orders") as UserDetailType["orders"]
-      // const orders = row.getValue("orders") as Order[]
+      const orders = row.original.orders ?? []
 
       const address = orders[0]?.shippingAddress?.address || "N/A"
       return <div>{address}</div>
     },
   },
   {
+    id: "phone",
     accessorKey: "orders",
     header: "Phone",
     cell: ({ row }) => {
-      const orders = row.getValue("orders") as UserDetailType["orders"]
+      const orders = row.original.orders ?? []
       const phone = orders[0]?.shippingAddress?.phone || "N/A"
       return <div>{phone}</div>
     },
@@ -108,7 +111,7 @@ export const columns: ColumnDef<UserDetailType>[] = [
       const customer = row.original
 
       return (
-        <DropdownMenu>
+        <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" className="h-8 w-8 p-0">
               <span className="sr-only">Open menu</span>
@@ -121,7 +124,10 @@ export const columns: ColumnDef<UserDetailType>[] = [
 
             <div onClick={(e) => e.stopPropagation()}>
               <DropdownMenuItem asChild>
-                <UpdateBalanceDialog customer={customer} />
+                <UpdateBalanceDialog
+                  customer={customer}
+                  onBalanceUpdated={onBalanceUpdated}
+                />
               </DropdownMenuItem>
             </div>
 

@@ -1,7 +1,15 @@
 "use client"
-import OrdersDataTable from "@/components/admin/orders/OrdersDataTable"
 import { Order } from "@/types"
 import React, { useEffect, useState } from "react"
+import dynamic from "next/dynamic"
+
+const OrdersDataTable = dynamic(
+  () => import("@/components/admin/orders/OrdersDataTable"),
+  {
+    ssr: false,
+    loading: () => <div className="p-6">Loading orders…</div>,
+  },
+)
 
 const AdminOrders = () => {
   const [order, setOrder] = useState<Order[]>([])

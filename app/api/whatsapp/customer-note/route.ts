@@ -63,6 +63,7 @@ import { NextResponse, NextRequest } from "next/server"
 import { truncate } from "@/lib/formatters"
 import prisma from "@/lib/prismadb"
 import { auth } from "@/auth"
+import { logTwilioError } from "@/lib/twilio/safe-error"
 
 interface Order {
   orderNumber: string
@@ -199,7 +200,7 @@ export async function POST(request: NextRequest) {
       dateCreated: message.dateCreated,
     })
   } catch (error: unknown) {
-    console.error("Error sending template message:", error)
+    logTwilioError("Error sending template message", error)
     let errorMessage = "Failed to send template message."
     let statusCode = 500
     let errorDetails: any = null

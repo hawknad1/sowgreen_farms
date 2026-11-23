@@ -31,7 +31,6 @@ import {
   Bot,
   Command,
   Frame,
-  LifeBuoy,
   Contact,
   Map,
   PieChart,
@@ -43,6 +42,7 @@ import {
   LayoutDashboard,
   MessageSquareCode,
   MessageSquare,
+  Tags,
 } from "lucide-react"
 
 export const menuLinks = [
@@ -365,6 +365,10 @@ export const sidebarLinks = {
           title: "Official Partners",
           url: "/admin/management/partners",
         },
+        {
+          title: "Tax & Pricing",
+          url: "/admin/management/tax-rates",
+        },
       ],
     },
     {
@@ -373,17 +377,17 @@ export const sidebarLinks = {
       icon: Contact,
     },
     {
+      title: "Categories",
+      url: "/admin/categories",
+      icon: Tags,
+    },
+    {
       title: "Transactions",
       url: "/admin/transactions",
       icon: LineChart,
     },
   ],
   navSecondary: [
-    {
-      title: "Support",
-      url: "/admin/help",
-      icon: LifeBuoy,
-    },
     {
       title: "Feedback",
       url: "",

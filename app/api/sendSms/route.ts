@@ -1,79 +1,90 @@
+import { auth } from "@/auth"
+import prisma from "@/lib/prismadb"
 import { NextResponse } from "next/server"
 import twilio from "twilio"
 
+function isAuthorized(req: Request): boolean {
+  const key = req.headers.get("x-internal-api-key")
+  return (
+    !!process.env.INTERNAL_API_KEY &&
+    key === process.env.INTERNAL_API_KEY
+  )
+}
+
 export async function POST(req: Request) {
-  // 1. Initialize with your direct credentials
   const accountSid = process.env.TWILIO_ACCOUNT_SID
   const authToken = process.env.TWILIO_AUTH_TOKEN
+  const fromNumber =
+    process.env.TWILIO_SMS_FROM || process.env.TWILIO_PHONE_NUMBER
+
+  if (!accountSid || !authToken || !fromNumber) {
+    return NextResponse.json(
+      { error: "SMS service is not configured" },
+      { status: 503 }
+    )
+  }
+
+  const internalOk = isAuthorized(req)
+  let staffOk = false
+
+  if (!internalOk) {
+    const session = await auth()
+    if (session?.user?.email) {
+      const user = await prisma.user.findUnique({
+        where: { email: session.user.email },
+      })
+      staffOk =
+        user?.role === "admin" || user?.role === "supervisor"
+    }
+  }
+
+  if (!internalOk && !staffOk) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+
   const client = twilio(accountSid, authToken)
 
   try {
     const { message, to } = await req.json()
 
-    // 2. Validate and format number (Ghana specific)
+    if (typeof message !== "string" || typeof to !== "string") {
+      return NextResponse.json(
+        { error: "message and to must be strings" },
+        { status: 400 }
+      )
+    }
+
     const formattedTo = to.startsWith("+233")
       ? to
       : to.startsWith("0")
-      ? `+233${to.substring(1)}`
-      : `+233${to}`
+        ? `+233${to.substring(1)}`
+        : `+233${to}`
 
-    // 3. Send with delivery tracking
     const messageResponse = await client.messages.create({
       body: message,
-      from: "+17623443847",
+      from: fromNumber,
       to: formattedTo,
-      statusCallback: "https://yourdomain.com/api/twilio-status", // Add webhook URL
-      validityPeriod: 14400, // 4 hour delivery window
+      ...(process.env.TWILIO_SMS_STATUS_CALLBACK_URL && {
+        statusCallback: process.env.TWILIO_SMS_STATUS_CALLBACK_URL,
+      }),
+      validityPeriod: 14400,
     })
 
-    // 4. Enhanced response with delivery diagnostics
     return NextResponse.json({
       success: true,
       sid: messageResponse.sid,
       status: messageResponse.status,
       to: formattedTo,
-      debug: {
-        twilioResponse: messageResponse,
-        deliveryCheck: `https://console.twilio.com/us1/monitor/logs/messages/${messageResponse.sid}`,
-        carrierLookup: `https://lookups.twilio.com/v2/PhoneNumbers/${formattedTo}?Fields=carrier`,
-      },
     })
   } catch (error) {
-    // 5. Comprehensive error diagnostics
-    console.error("Twilio Delivery Failure:", {
-      error: error,
-      code: error,
-      moreInfo: error,
-      stack: error,
-    })
+    console.error("Twilio SMS error:", error)
 
     return NextResponse.json(
       {
         success: false,
         error: "Delivery failed",
-        diagnostics: {
-          code: error || "unknown",
-          //   carrierInfo: await getCarrierInfo(formattedTo, client),
-          actionItems: [
-            "Check number in Twilio console: https://console.twilio.com/phone-numbers/incoming",
-            "Verify carrier status: https://www.twilio.com/docs/glossary/blacklist",
-            "Test with alternative number",
-          ],
-        },
       },
       { status: 500 }
     )
-  }
-}
-
-// Helper function to check carrier info
-async function getCarrierInfo(phoneNumber: string, client: any) {
-  try {
-    const lookup = await client.lookups.v2
-      .phoneNumbers(phoneNumber)
-      .fetch({ fields: "carrier" })
-    return lookup.carrier
-  } catch {
-    return "Carrier lookup failed"
   }
 }

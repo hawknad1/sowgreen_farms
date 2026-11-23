@@ -1,172 +1,76 @@
-"use client"
+import CatalogPagination from "@/components/catalog/CatalogPagination"
 import ProductCard from "@/components/cards/product/ProductCard"
-import ProductsSkeleton from "@/components/skeletons/ProductsSkeleton"
-import { Product, TCategory } from "@/types"
-import Image from "next/image"
-import React, { useEffect, useState, useCallback } from "react"
-import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
+import { getCatalogPage } from "@/lib/catalog"
 import { ChevronLeft } from "lucide-react"
+import Link from "next/link"
+import { redirect } from "next/navigation"
 
-type Props = {
-  searchParams: {
-    q: string
-  }
+interface CategorySearchParams {
+  q?: string
+  page?: string
+  sort?: string
 }
 
-const Category = ({ searchParams: { q } }: Props) => {
-  const [productsByCategory, setProductsByCategory] = useState<TCategory[]>([])
-  const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [visibleProducts, setVisibleProducts] = useState<Product[]>([])
-  const [page, setPage] = useState(1)
-  const router = useRouter()
+export default async function CategoryPage({
+  searchParams,
+}: {
+  searchParams: Promise<CategorySearchParams>
+}) {
+  const params = await searchParams
+  const categoryName = params.q?.trim().slice(0, 100)
 
-  const productsPerPage = 8 // Adjust based on your needs
+  if (!categoryName) redirect("/products")
 
-  const fetchProductsByCategory = useCallback(async (catName: string) => {
-    try {
-      setLoading(true)
-      setError(null)
-      const res = await fetch(`/api/categories/${catName}`)
-      if (!res.ok) throw new Error(`Failed to load products: ${res.statusText}`)
-
-      const data = await res.json()
-      setProductsByCategory(data)
-
-      // Reset pagination when category changes
-      setPage(1)
-    } catch (err) {
-      setError("Failed to fetch products. Please try again later.")
-      console.error("Fetch error:", err)
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  const catProducts = productsByCategory[0]?.products || []
-  const hasMoreProducts = visibleProducts.length < catProducts.length
-
-  // Sort products alphabetically by name
-  const sortProductsAlphabetically = useCallback((products: Product[]) => {
-    return [...products].sort((a, b) =>
-      a.title.localeCompare(b.title, undefined, { sensitivity: "base" })
-    )
-  }, [])
-
-  // Load more products when page changes
-  useEffect(() => {
-    if (catProducts.length > 0) {
-      const sortedProducts = sortProductsAlphabetically(catProducts)
-      const newVisibleProducts = sortedProducts.slice(0, page * productsPerPage)
-      setVisibleProducts(newVisibleProducts)
-    }
-  }, [page, catProducts, sortProductsAlphabetically])
-
-  useEffect(() => {
-    if (q) {
-      fetchProductsByCategory(q)
-    }
-  }, [q, fetchProductsByCategory])
-
-  if (error) {
-    return (
-      <main className="container mx-auto px-4 py-8 flex-1 min-h-[70vh] flex flex-col items-center justify-center">
-        <div className="max-w-md text-center space-y-4">
-          <h2 className="text-2xl font-bold text-red-500">
-            Error Loading Products
-          </h2>
-          <p className="text-gray-600">{error}</p>
-          <Button onClick={() => fetchProductsByCategory(q)}>Retry</Button>
-        </div>
-      </main>
-    )
-  }
-
-  const handleLoadMore = () => {
-    setPage((prev) => prev + 1)
-  }
+  const catalog = await getCatalogPage({
+    category: categoryName,
+    page: params.page,
+    sort: params.sort,
+  })
 
   return (
-    <main className="container mx-auto px-4 py-8 flex-1">
-      <Button
-        variant="ghost"
-        onClick={() => router.back()}
-        className="mb-6 flex items-center gap-1"
-      >
-        <ChevronLeft className="w-4 h-4" />
-        Back
+    <main className="container mx-auto min-h-[70vh] flex-1 px-4 py-8">
+      <Button asChild variant="ghost" className="mb-6">
+        <Link href="/products">
+          <ChevronLeft className="mr-1 h-4 w-4" />
+          All products
+        </Link>
       </Button>
 
-      {loading ? (
-        <>
-          <div className="mb-8 animate-pulse">
-            <div className="h-8 w-64 bg-gray-200 rounded mx-auto"></div>
-          </div>
-          <ProductsSkeleton />
-        </>
-      ) : catProducts.length ? (
-        <>
-          <div className="mb-8 text-center">
-            <h1 className="text-3xl font-bold mb-2">
-              Showing results for{" "}
-              {q.charAt(0).toUpperCase() + q.slice(1).toLowerCase()}
-            </h1>
-            <p className="text-gray-500">
-              {catProducts.length}{" "}
-              {catProducts.length === 1 ? "product" : "products"} available
-            </p>
-          </div>
+      <header className="mb-8">
+        <p className="text-sm font-semibold uppercase tracking-wide text-green-700">
+          Shop by category
+        </p>
+        <h1 className="mt-1 text-3xl font-bold text-gray-900">
+          {categoryName}
+        </h1>
+        <p className="mt-2 text-gray-500">
+          {catalog.total} {catalog.total === 1 ? "product" : "products"} available
+        </p>
+      </header>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-            {visibleProducts.map((product: Product) => (
+      {catalog.products.length ? (
+        <>
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {catalog.products.map((product) => (
               <ProductCard key={product.id} data={product} />
             ))}
           </div>
-
-          {hasMoreProducts && (
-            <div className="mt-10 text-center">
-              <Button
-                variant="outline"
-                onClick={handleLoadMore}
-                className="px-8 py-4"
-              >
-                Load More Products
-              </Button>
-            </div>
-          )}
+          <CatalogPagination {...catalog} />
         </>
       ) : (
-        <div className="flex flex-col items-center justify-center py-12 md:py-24">
-          <div className="max-w-md text-center space-y-4 mb-8">
-            <h2 className="text-2xl md:text-3xl font-bold">
-              No products found for "{q}"
-            </h2>
-            <p className="text-gray-500 text-lg">
-              We didn't find what you're looking for, but our farmers are
-              working on it!
-            </p>
-          </div>
-          <div className="relative w-full max-w-2xl aspect-square">
-            <Image
-              src="/images/harvester.png"
-              alt="No products found"
-              fill
-              className="object-contain"
-              priority
-            />
-          </div>
-          <Button
-            variant="outline"
-            className="mt-8"
-            onClick={() => router.push("/products")}
-          >
-            Browse All Products
+        <div className="rounded-xl border border-dashed border-gray-200 px-6 py-20 text-center">
+          <h2 className="text-2xl font-semibold text-gray-800">
+            No products found in {categoryName}
+          </h2>
+          <p className="mt-2 text-gray-500">
+            Browse the full catalogue to discover other organic groceries.
+          </p>
+          <Button asChild variant="outline" className="mt-6">
+            <Link href="/products">Browse all products</Link>
           </Button>
         </div>
       )}
     </main>
   )
 }
-
-export default Category

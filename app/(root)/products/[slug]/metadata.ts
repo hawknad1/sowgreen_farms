@@ -29,9 +29,10 @@ import { Metadata } from "next"
 export async function generateMetadata({
   params,
 }: {
-  params: { slug: string }
+  params: Promise<{ slug: string }>
 }): Promise<Metadata> {
-  const product = await fetch(`/api/products/${params.slug}`).then((res) =>
+  const { slug } = await params
+  const product = await fetch(`/api/products/${slug}`).then((res) =>
     res.json()
   )
 

@@ -94,7 +94,10 @@ const getActiveNav = (pathname: string) => {
 
   for (const mainItem of sidebarLinks.navMain) {
     // Check if the main item is active
-    if (pathname.startsWith(mainItem.url)) {
+    if (
+      pathname === mainItem.url ||
+      mainItem.items?.some((subItem) => pathname === subItem.url)
+    ) {
       activeMain = mainItem
 
       // Check for active sub-items

@@ -3,6 +3,12 @@ import { generateOrderConfirmationMessage } from "./whatsAppMessages/generateOrd
 import { generateOrderReceivedMessage } from "./whatsAppMessages/generateOrderReceivedMessage"
 import { generateUpdatedDeliveryMethod } from "./whatsAppMessages/generateUpdatedDeliveryMethod"
 
+const WHATSAPP_TIMEOUT_MS = 10_000
+
+function notificationSignal() {
+  return AbortSignal.timeout(WHATSAPP_TIMEOUT_MS)
+}
+
 // interface Product {
 //   quantity: number
 //   quantityTotal: number
@@ -49,6 +55,7 @@ export async function sendOrderConfirmation(order: Order) {
         "Content-Type": "application/json",
       },
       body: JSON.stringify(order),
+      signal: notificationSignal(),
     })
 
     if (!response.ok) {
@@ -100,6 +107,7 @@ export async function sendPickupOrderConfirmation(order: Order) {
         "Content-Type": "application/json",
       },
       body: JSON.stringify(order),
+      signal: notificationSignal(),
     })
 
     if (!response.ok) {
@@ -124,6 +132,7 @@ export async function sendOrderConfirmationGroup(order: Order) {
         "Content-Type": "application/json",
       },
       body: JSON.stringify(order),
+      signal: notificationSignal(),
     })
 
     if (!response.ok) {
@@ -150,6 +159,7 @@ export async function sendPickupOrderConfirmationGroup(order: Order) {
           "Content-Type": "application/json",
         },
         body: JSON.stringify(order),
+        signal: notificationSignal(),
       }
     )
 
@@ -175,6 +185,7 @@ export async function sendCustomerNoteGroup(order: Order) {
         "Content-Type": "application/json",
       },
       body: JSON.stringify(order),
+      signal: notificationSignal(),
     })
 
     if (!response.ok) {

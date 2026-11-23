@@ -1,7 +1,12 @@
 "use client"
 import { Order } from "@/types"
 import React, { useEffect, useState } from "react"
-import InTransitOrderTable from "./inTransitOrderTable"
+import dynamic from "next/dynamic"
+
+const InTransitOrderTable = dynamic(() => import("./inTransitOrderTable"), {
+  ssr: false,
+  loading: () => <div className="p-6">Loading in-transit orders…</div>,
+})
 
 const InTransitPage = () => {
   const [order, setOrder] = useState<Order[]>([])

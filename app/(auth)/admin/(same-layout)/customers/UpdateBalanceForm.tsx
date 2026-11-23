@@ -1,197 +1,182 @@
 "use client"
 
-import { zodResolver } from "@hookform/resolvers/zod"
-import { useForm } from "react-hook-form"
-import { z } from "zod"
-import { toast } from "react-hot-toast"
 import { Button } from "@/components/ui/button"
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
-import { CreditSchema } from "@/schemas"
-import { useEffect, useState } from "react"
-import { getUserList } from "@/lib/getUserList"
-import { useUserListStore } from "@/store"
-import { useBalance } from "@/context/BalanceContext"
+import { Label } from "@/components/ui/label"
+import { formatCurrency } from "@/lib/utils"
+import type { UserDetailType } from "@/types"
+import { Loader2 } from "lucide-react"
+import { useMemo, useRef, useState } from "react"
+import { toast } from "react-hot-toast"
 
-interface CustomerProps {
-  customer: any
+type BalanceAction = "credit" | "debit"
+
+interface Props {
+  customer: UserDetailType
+  onUpdated: (balance: number) => void
 }
 
-const UpdateBalanceForm = ({ customer }: CustomerProps) => {
-  const [isLoading, setIsLoading] = useState(false)
-  const [resetBalance, setResetBalance] = useState(false)
-  const [availableBalance, setAvailableBalance] = useState(
-    customer?.balance || 0
+type AdjustmentResponse = {
+  user?: { balance?: number }
+  error?: string
+}
+
+export default function UpdateBalanceForm({ customer, onUpdated }: Props) {
+  const [action, setAction] = useState<BalanceAction>("credit")
+  const [amount, setAmount] = useState("")
+  const [reason, setReason] = useState("")
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const submissionInFlight = useRef(false)
+  const pendingRequestId = useRef<string | null>(null)
+  const currentBalance = customer.balance ?? 0
+  const parsedAmount = Number(amount)
+  const validAmount =
+    Number.isFinite(parsedAmount) &&
+    parsedAmount > 0 &&
+    parsedAmount <= 1_000_000 &&
+    Math.abs(Math.round(parsedAmount * 100) - parsedAmount * 100) < 1e-8
+  const resultingBalance = useMemo(
+    () =>
+      validAmount
+        ? currentBalance + (action === "credit" ? parsedAmount : -parsedAmount)
+        : currentBalance,
+    [action, currentBalance, parsedAmount, validAmount],
   )
 
-  // Use Zustand store for userList
-  const { userList, setUserList, balance, setBalance } = useUserListStore()
-  // const { balance, setBalance } = useBalance()
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (submissionInFlight.current) return
+    if (!validAmount) {
+      toast.error("Enter a valid amount with no more than two decimal places")
+      return
+    }
+    const trimmedReason = reason.trim()
+    if (trimmedReason.length < 3) {
+      toast.error("Enter a reason for this adjustment")
+      return
+    }
 
-  const form = useForm<z.infer<typeof CreditSchema>>({
-    resolver: zodResolver(CreditSchema),
-    defaultValues: {
-      email: customer?.email,
-      phone: customer?.phone,
-      amount: "", // Initialize "Enter Balance" field to empty string
-    },
-  })
-
-  const handleResetBalance = () => {
-    setResetBalance(true) // Disable the reset button
-    setAvailableBalance(0) // Reset available balance to 0
-    form.reset({ amount: "0" }) // Reset the "Enter Balance" field
-  }
-
-  const onSubmit = async (values: z.infer<typeof CreditSchema>) => {
-    const newBalance = availableBalance + parseFloat(values.amount) // Calculate new balance
-
-    setIsLoading(true)
+    submissionInFlight.current = true
+    setIsSubmitting(true)
     try {
-      const response = await fetch(`/api/user/${values?.email}`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-        },
+      pendingRequestId.current ??= crypto.randomUUID()
+      const response = await fetch(`/api/admin/customers/${customer.id}/balance`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          email: values.email,
-          phone: values.phone,
-          updatedBalance: newBalance, // Send the accumulated balance
+          action,
+          amount: parsedAmount,
+          reason: trimmedReason,
+          requestId: pendingRequestId.current,
         }),
-        cache: "no-store",
       })
-
-      if (response.ok) {
-        toast.success("Balance updated successfully!")
-        setAvailableBalance(newBalance) // Update the available balance state
-        setBalance(newBalance)
-
-        form.reset({ amount: "" }) // Reset the "Enter Balance" field
-        window.location.reload()
-      } else {
-        const error = await response.json()
-        toast.error(error.message || "Failed to update balance")
+      const result = (await response
+        .json()
+        .catch((): null => null)) as AdjustmentResponse | null
+      if (!response.ok || typeof result?.user?.balance !== "number") {
+        throw new Error(result?.error || "Unable to update customer balance")
       }
+
+      onUpdated(result.user.balance)
+      pendingRequestId.current = null
+      toast.success(
+        `${action === "credit" ? "Credit" : "Debit"} applied successfully`,
+      )
     } catch (error) {
-      toast.error("An unexpected error occurred")
+      toast.error(
+        error instanceof Error ? error.message : "Unable to update customer balance",
+      )
     } finally {
-      setIsLoading(false)
+      submissionInFlight.current = false
+      setIsSubmitting(false)
     }
   }
-
-  useEffect(() => {
-    async function fetchUserList() {
-      const users = await getUserList()
-      setUserList(users) // Update the Zustand store with the fetched user list
-    }
-    fetchUserList()
-  }, [availableBalance, setUserList])
 
   return (
-    <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
-        {/* Email Input */}
-        <div className="md:inline-flex w-full gap-x-3">
-          <FormField
-            control={form.control}
-            name="email"
-            render={({ field }) => (
-              <FormItem className="w-full">
-                <FormLabel>Email</FormLabel>
-                <FormControl>
-                  <Input
-                    type="email"
-                    placeholder="Enter user email"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-
-          {/* Phone Input */}
-          <FormField
-            control={form.control}
-            name="phone"
-            render={({ field }) => (
-              <FormItem className="w-full">
-                <FormLabel>Phone</FormLabel>
-                <FormControl>
-                  <Input
-                    type="text"
-                    placeholder="Enter phone number"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
+    <form onSubmit={submit} className="space-y-5">
+      <div className="rounded-lg border bg-slate-50 p-4 text-sm">
+        <p className="font-medium text-slate-900">{customer.name || "Customer"}</p>
+        <p className="text-slate-600">{customer.email}</p>
+        <div className="mt-3 flex items-center justify-between border-t pt-3">
+          <span className="text-slate-600">Current balance</span>
+          <span className="font-semibold">{formatCurrency(currentBalance, "GHS")}</span>
         </div>
+      </div>
 
-        {/* Amount Input */}
-        <div className="flex items-center gap-x-4 w-full">
-          <div className="flex flex-col gap-y-4 w-full">
-            <FormLabel className="font-semibold">Reset Balance</FormLabel>
+      <fieldset disabled={isSubmitting} className="space-y-2">
+        <legend className="text-sm font-medium">Adjustment type</legend>
+        <div className="grid grid-cols-2 gap-2">
+          {(["credit", "debit"] as const).map((value) => (
             <Button
-              variant="destructive"
-              disabled={resetBalance}
-              onClick={handleResetBalance}
+              key={value}
+              type="button"
+              variant={action === value ? "default" : "outline"}
+              className={action === value ? "bg-emerald-700 hover:bg-emerald-800" : ""}
+              onClick={() => {
+                pendingRequestId.current = null
+                setAction(value)
+              }}
+              aria-pressed={action === value}
             >
-              Reset Balance
+              {value === "credit" ? "Credit customer" : "Debit customer"}
             </Button>
-          </div>
-          <div className="w-full">
-            <FormItem className="w-full">
-              <FormLabel className="font-semibold">Available Balance</FormLabel>
-              <FormControl>
-                <Input type="number" disabled value={availableBalance} />
-              </FormControl>
-            </FormItem>
-          </div>
-          <div className="w-full">
-            <FormField
-              control={form.control}
-              name="amount"
-              render={({ field }) => (
-                <FormItem className="w-full">
-                  <FormLabel className="font-semibold">Enter Balance</FormLabel>
-                  <FormControl>
-                    <Input
-                      placeholder="Enter amount"
-                      {...field}
-                      onChange={(e) => field.onChange(e.target.value)}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-          </div>
+          ))}
         </div>
+      </fieldset>
 
-        <Button
-          type="submit"
-          className="w-full bg-sowgren_Color hover:bg-sowgren_Color/85 text-white"
-          disabled={isLoading}
-        >
-          {isLoading ? (
-            <span className="loading loading-spinner loading-md"></span>
-          ) : (
-            "Update Balance"
-          )}
-        </Button>
-      </form>
-    </Form>
+      <div className="space-y-2">
+        <Label htmlFor={`balance-amount-${customer.id}`}>Amount (GHS)</Label>
+        <Input
+          id={`balance-amount-${customer.id}`}
+          type="number"
+          inputMode="decimal"
+          min="0.01"
+          max="1000000"
+          step="0.01"
+          value={amount}
+          onChange={(event) => {
+            pendingRequestId.current = null
+            setAmount(event.target.value)
+          }}
+          placeholder="0.00"
+          disabled={isSubmitting}
+          required
+        />
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor={`balance-reason-${customer.id}`}>Reason</Label>
+        <Input
+          id={`balance-reason-${customer.id}`}
+          value={reason}
+          onChange={(event) => {
+            pendingRequestId.current = null
+            setReason(event.target.value)
+          }}
+          minLength={3}
+          maxLength={500}
+          placeholder="e.g. Refund for unavailable item"
+          disabled={isSubmitting}
+          required
+        />
+        <p className="text-xs text-slate-500">Recorded in the balance audit history.</p>
+      </div>
+
+      <div className="flex items-center justify-between rounded-lg bg-emerald-50 px-4 py-3 text-sm">
+        <span className="text-emerald-800">Resulting balance</span>
+        <span className="font-semibold text-emerald-900">
+          {formatCurrency(resultingBalance, "GHS")}
+        </span>
+      </div>
+
+      <Button
+        type="submit"
+        className="w-full bg-sowgren_Color text-white hover:bg-sowgren_Color/85"
+        disabled={isSubmitting || !validAmount || reason.trim().length < 3}
+      >
+        {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+        {isSubmitting ? "Applying adjustment…" : `Apply ${action}`}
+      </Button>
+    </form>
   )
 }
-
-export default UpdateBalanceForm

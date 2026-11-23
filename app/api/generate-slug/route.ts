@@ -2,9 +2,15 @@
 import { NextResponse } from "next/server"
 import { slugify } from "@/lib/utils/slugify"
 import prisma from "@/lib/prismadb"
+import { requireRole } from "@/lib/api/authz"
+
+export const dynamic = "force-dynamic"
 
 export async function GET() {
   try {
+    const roleResult = await requireRole(["admin", "supervisor"])
+    if (!roleResult.ok) return roleResult.response
+
     // Solution 1: First try to find null slugs using Prisma's standard methods
     let productsNeedingSlugs = await prisma.product.findMany({
       where: {

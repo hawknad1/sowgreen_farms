@@ -1,440 +1,76 @@
-// "use client"
-// import React, { useState, useEffect, useRef } from "react"
-// import { MagnifyingGlassIcon, XMarkIcon } from "@heroicons/react/20/solid"
-// import { Product } from "@/types"
-// import Link from "next/link"
-// import { useDebounce } from "@/hooks/useDebounce"
-
-// // Simple cache implementation
-// const searchCache = new Map<string, Product[]>()
-
-// const Searchbar = ({ onClose }: { onClose?: () => void }) => {
-//   const [searchQuery, setSearchQuery] = useState("")
-//   const [productSuggestions, setProductSuggestions] = useState<Product[]>([])
-//   const [loading, setLoading] = useState(false)
-//   const [showDropdown, setShowDropdown] = useState(false)
-//   const dropdownRef = useRef<HTMLDivElement>(null)
-//   const inputRef = useRef<HTMLInputElement>(null)
-
-//   // Reduced debounce time for faster response
-//   const debouncedQuery = useDebounce(searchQuery, 150)
-
-//   // Focus input when component mounts (for mobile)
-//   useEffect(() => {
-//     if (onClose && inputRef.current) {
-//       inputRef.current.focus()
-//     }
-//   }, [onClose])
-
-//   useEffect(() => {
-//     const fetchProductSuggestions = async () => {
-//       if (!debouncedQuery.trim()) {
-//         setProductSuggestions([])
-//         setShowDropdown(false)
-//         return
-//       }
-
-//       // Check cache first
-//       if (searchCache.has(debouncedQuery)) {
-//         setProductSuggestions(searchCache.get(debouncedQuery)!)
-//         setShowDropdown(true)
-//         return
-//       }
-
-//       setLoading(true)
-//       try {
-//         const response = await fetch(
-//           `/api/products?query=${encodeURIComponent(debouncedQuery)}`
-//         )
-//         if (response.ok) {
-//           const data = await response.json()
-//           // Cache the results
-//           searchCache.set(debouncedQuery, data.products)
-//           setProductSuggestions(data.products)
-//           setShowDropdown(true)
-//         }
-//       } catch (error) {
-//         console.error("Error fetching product suggestions:", error)
-//       } finally {
-//         setLoading(false)
-//       }
-//     }
-
-//     fetchProductSuggestions()
-//   }, [debouncedQuery])
-
-//   const handleClear = () => {
-//     setSearchQuery("")
-//     setShowDropdown(false)
-//     if (onClose) {
-//       onClose()
-//     }
-//   }
-
-//   const handleSubmit = (e: React.FormEvent) => {
-//     e.preventDefault()
-//     if (searchQuery.trim()) {
-//       // Handle search submission
-//       setShowDropdown(false)
-//       if (onClose) {
-//         onClose()
-//       }
-//     }
-//   }
-
-//   // Close dropdown when clicking outside
-//   useEffect(() => {
-//     const handleClickOutside = (event: MouseEvent) => {
-//       if (
-//         dropdownRef.current &&
-//         !dropdownRef.current.contains(event.target as Node)
-//       ) {
-//         setShowDropdown(false)
-//       }
-//     }
-
-//     document.addEventListener("mousedown", handleClickOutside)
-//     return () => {
-//       document.removeEventListener("mousedown", handleClickOutside)
-//     }
-//   }, [])
-
-//   return (
-//     <div className="relative w-full" ref={dropdownRef}>
-//       <form onSubmit={handleSubmit}>
-//         <div className="relative flex items-center w-full">
-//           <input
-//             ref={inputRef}
-//             type="text"
-//             value={searchQuery}
-//             onChange={(e) => setSearchQuery(e.target.value)}
-//             onFocus={() => searchQuery.trim() && setShowDropdown(true)}
-//             placeholder="Search products..."
-//             className="w-full pl-4 pr-10 py-2 bg-white border border-gray-300 rounded-full text-sm focus:ring-0 outline-none "
-//             aria-label="Search products"
-//           />
-//           {searchQuery ? (
-//             <button
-//               type="button"
-//               onClick={handleClear}
-//               className="absolute right-8 p-1 text-gray-400 hover:text-gray-600"
-//               aria-label="Clear search"
-//             >
-//               <XMarkIcon className="h-4 w-4" />
-//             </button>
-//           ) : null}
-//           <button
-//             type="submit"
-//             className="absolute right-1 p-1.5 text-sowgren_Color hover:text-primary/90 transition-colors"
-//             aria-label="Submit search"
-//           >
-//             <MagnifyingGlassIcon className="h-4 w-4" />
-//           </button>
-//         </div>
-//       </form>
-
-//       {showDropdown && (
-//         <div className="absolute z-50 w-full mt-2 bg-white border border-gray-200 rounded-lg shadow-lg max-h-80 overflow-y-auto">
-//           {loading ? (
-//             <div className="p-4 space-y-3">
-//               {[...Array(3)].map((_, i) => (
-//                 <div
-//                   key={i}
-//                   className="h-12 bg-gray-100 rounded animate-pulse"
-//                 ></div>
-//               ))}
-//             </div>
-//           ) : productSuggestions.length > 0 ? (
-//             <ul>
-//               {productSuggestions.slice(0, 5).map((product) => (
-//                 <li key={product.id}>
-//                   <Link
-//                     href={`/products/${product.slug}`}
-//                     className="flex items-center p-3 hover:bg-gray-50 transition-colors"
-//                     prefetch={false}
-//                     onClick={() => {
-//                       setShowDropdown(false)
-//                       onClose?.()
-//                     }}
-//                   >
-//                     <div className="flex-grow">
-//                       <p className="text-base font-medium text-gray-900 line-clamp-1">
-//                         {product.title}
-//                       </p>
-//                       <p className="text-sm text-gray-500">
-//                         {product.categoryName}
-//                       </p>
-//                     </div>
-//                   </Link>
-//                 </li>
-//               ))}
-//             </ul>
-//           ) : debouncedQuery ? (
-//             <div className="p-4 text-center text-gray-500 text-base">
-//               No products found
-//             </div>
-//           ) : null}
-//         </div>
-//       )}
-//     </div>
-//   )
-// }
-
-// export default Searchbar
-
 "use client"
-import React, { useState, useEffect, useRef } from "react"
-import { MagnifyingGlassIcon, XMarkIcon } from "@heroicons/react/20/solid"
-import { Product } from "@/types"
-import Link from "next/link"
+
+import type { ProductSearchResult } from "@/lib/product-search"
 import { Search, X } from "lucide-react"
 import Image from "next/image"
+import { useRouter } from "next/navigation"
+import {
+  FormEvent,
+  KeyboardEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react"
 
-// Simple cache implementation
-// const searchCache = new Map<string, Product[]>()
+const MIN_QUERY_LENGTH = 2
+const CACHE_TTL_MS = 5 * 60 * 1_000
+const MAX_CACHE_ENTRIES = 50
 
-// const Searchbar = ({ onClose }: { onClose?: () => void }) => {
-//   const [searchQuery, setSearchQuery] = useState("")
-//   const [productSuggestions, setProductSuggestions] = useState<Product[]>([])
-//   const [loading, setLoading] = useState(false)
-//   const [showDropdown, setShowDropdown] = useState(false)
-//   const dropdownRef = useRef<HTMLDivElement>(null)
-//   const inputRef = useRef<HTMLInputElement>(null)
+type CacheEntry = {
+  products: ProductSearchResult[]
+  expiresAt: number
+}
 
-//   // Reduced debounce time for faster response
-//   const debouncedQuery = useDebounce(searchQuery, 150)
+const searchCache = new Map<string, CacheEntry>()
 
-//   // Focus input when component mounts (for mobile)
-//   useEffect(() => {
-//     if (onClose && inputRef.current) {
-//       inputRef.current.focus()
-//     }
-//   }, [onClose])
-
-//   useEffect(() => {
-//     const fetchProductSuggestions = async () => {
-//       if (!debouncedQuery.trim()) {
-//         setProductSuggestions([])
-//         setShowDropdown(false)
-//         return
-//       }
-
-//       // Check cache first
-//       if (searchCache.has(debouncedQuery)) {
-//         setProductSuggestions(searchCache.get(debouncedQuery)!)
-//         setShowDropdown(true)
-//         return
-//       }
-
-//       setLoading(true)
-//       try {
-//         const response = await fetch(
-//           `/api/products?query=${encodeURIComponent(debouncedQuery)}`
-//         )
-//         if (response.ok) {
-//           // ✨ FIX: The response is the array directly, not an object.
-//           const products = await response.json()
-//           // Cache the results
-//           searchCache.set(debouncedQuery, products)
-//           setProductSuggestions(products)
-//           setShowDropdown(true)
-//         }
-//       } catch (error) {
-//         console.error("Error fetching product suggestions:", error)
-//       } finally {
-//         setLoading(false)
-//       }
-//     }
-
-//     fetchProductSuggestions()
-//   }, [debouncedQuery])
-
-//   const handleClear = () => {
-//     setSearchQuery("")
-//     setShowDropdown(false)
-//     if (onClose) {
-//       onClose()
-//     }
-//   }
-
-//   const handleSubmit = (e: React.FormEvent) => {
-//     e.preventDefault()
-//     if (searchQuery.trim()) {
-//       // Handle search submission
-//       setShowDropdown(false)
-//       if (onClose) {
-//         onClose()
-//       }
-//     }
-//   }
-
-//   // Close dropdown when clicking outside
-//   useEffect(() => {
-//     const handleClickOutside = (event: MouseEvent) => {
-//       if (
-//         dropdownRef.current &&
-//         !dropdownRef.current.contains(event.target as Node)
-//       ) {
-//         setShowDropdown(false)
-//       }
-//     }
-
-//     document.addEventListener("mousedown", handleClickOutside)
-//     return () => {
-//       document.removeEventListener("mousedown", handleClickOutside)
-//     }
-//   }, [])
-
-//   return (
-//     <div className="relative w-full" ref={dropdownRef}>
-//       <form onSubmit={handleSubmit}>
-//         <div className="relative flex items-center w-full">
-//           <input
-//             ref={inputRef}
-//             type="text"
-//             value={searchQuery}
-//             onChange={(e) => setSearchQuery(e.target.value)}
-//             onFocus={() => searchQuery.trim() && setShowDropdown(true)}
-//             placeholder="Search products..."
-//             className="w-full pl-4 pr-10 py-2 bg-white border border-gray-300 rounded-full text-sm focus:ring-0 outline-none "
-//             aria-label="Search products"
-//           />
-//           {searchQuery ? (
-//             <button
-//               type="button"
-//               onClick={handleClear}
-//               className="absolute right-8 p-1 text-gray-400 hover:text-gray-600"
-//               aria-label="Clear search"
-//             >
-//               <XMarkIcon className="h-4 w-4" />
-//             </button>
-//           ) : null}
-//           <button
-//             type="submit"
-//             className="absolute right-1 p-1.5 text-sowgren_Color hover:text-primary/90 transition-colors"
-//             aria-label="Submit search"
-//           >
-//             <MagnifyingGlassIcon className="h-4 w-4" />
-//           </button>
-//         </div>
-//       </form>
-
-//       {showDropdown && (
-//         <div className="absolute z-50 w-full mt-2 bg-white border border-gray-200 rounded-lg shadow-lg max-h-80 overflow-y-auto">
-//           {loading ? (
-//             <div className="p-4 space-y-3">
-//               {[...Array(3)].map((_, i) => (
-//                 <div
-//                   key={i}
-//                   className="h-12 bg-gray-100 rounded animate-pulse"
-//                 ></div>
-//               ))}
-//             </div>
-//           ) : productSuggestions.length > 0 ? (
-//             <ul>
-//               {productSuggestions.slice(0, 5).map((product) => (
-//                 <li key={product.id}>
-//                   <Link
-//                     href={`/products/${product.slug}`}
-//                     className="flex items-center p-3 hover:bg-gray-50 transition-colors"
-//                     prefetch={false}
-//                     onClick={() => {
-//                       setShowDropdown(false)
-//                       onClose?.()
-//                     }}
-//                   >
-//                     <div className="flex-grow">
-//                       <p className="text-base font-medium text-gray-900 line-clamp-1">
-//                         {product.title}
-//                       </p>
-//                       <p className="text-sm text-gray-500">
-//                         {product.categoryName}
-//                       </p>
-//                     </div>
-//                   </Link>
-//                 </li>
-//               ))}
-//             </ul>
-//           ) : debouncedQuery ? (
-//             <div className="p-4 text-center text-gray-500 text-base">
-//               No products found
-//             </div>
-//           ) : null}
-//         </div>
-//       )}
-//     </div>
-//   )
-// }
-
-// Simple debounce hook
-function useDebounce(value: string, delay: number) {
+function useDebouncedValue(value: string, delay: number) {
   const [debouncedValue, setDebouncedValue] = useState(value)
 
   useEffect(() => {
-    const handler = setTimeout(() => {
-      setDebouncedValue(value)
-    }, delay)
-
-    return () => {
-      clearTimeout(handler)
-    }
-  }, [value, delay])
+    const timeout = window.setTimeout(() => setDebouncedValue(value), delay)
+    return () => window.clearTimeout(timeout)
+  }, [delay, value])
 
   return debouncedValue
 }
 
-const searchCache = new Map<string, Product[]>()
-
-// Helper function to calculate search relevance score
-const getRelevanceScore = (product: Product, query: string): number => {
-  const title = product.title.toLowerCase()
-  const searchTerm = query.toLowerCase().trim()
-
-  // Exact match gets highest score
-  if (title === searchTerm) return 1000
-
-  // Starts with query gets high score
-  if (title.startsWith(searchTerm)) return 500
-
-  // Word boundary match (e.g., "pine" matches "fresh pine")
-  const words = title.split(/\s+/)
-  if (words.some((word) => word === searchTerm)) return 400
-  if (words.some((word) => word.startsWith(searchTerm))) return 300
-
-  // Contains query gets lower score
-  if (title.includes(searchTerm)) return 100
-
-  return 0
+function readCache(query: string) {
+  const entry = searchCache.get(query)
+  if (!entry) return null
+  if (entry.expiresAt <= Date.now()) {
+    searchCache.delete(query)
+    return null
+  }
+  return entry.products
 }
 
-// Sort products by relevance
-const sortByRelevance = (products: Product[], query: string): Product[] => {
-  return [...products].sort((a, b) => {
-    const scoreA = getRelevanceScore(a, query)
-    const scoreB = getRelevanceScore(b, query)
-    return scoreB - scoreA
+function writeCache(query: string, products: ProductSearchResult[]) {
+  if (searchCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = searchCache.keys().next().value
+    if (oldestKey) searchCache.delete(oldestKey)
+  }
+  searchCache.set(query, {
+    products,
+    expiresAt: Date.now() + CACHE_TTL_MS,
   })
 }
 
-// Highlight matching text
-const HighlightMatch = ({ text, query }: { text: string; query: string }) => {
-  if (!query.trim()) return <>{text}</>
-
-  const regex = new RegExp(
-    `(${query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`,
-    "gi"
-  )
-  const parts = text.split(regex)
+function HighlightMatch({ text, query }: { text: string; query: string }) {
+  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  if (!escaped) return <>{text}</>
 
   return (
     <>
-      {parts.map((part, i) =>
-        regex.test(part) ? (
-          <span key={i} className="font-semibold text-green-600">
+      {text.split(new RegExp(`(${escaped})`, "gi")).map((part, index) =>
+        index % 2 === 1 ? (
+          <mark
+            key={`${part}-${index}`}
+            className="bg-transparent font-semibold text-green-700"
+          >
             {part}
-          </span>
+          </mark>
         ) : (
-          <span key={i}>{part}</span>
+          <span key={`${part}-${index}`}>{part}</span>
         )
       )}
     </>
@@ -442,226 +78,269 @@ const HighlightMatch = ({ text, query }: { text: string; query: string }) => {
 }
 
 const Searchbar = ({ onClose }: { onClose?: () => void }) => {
+  const router = useRouter()
   const [searchQuery, setSearchQuery] = useState("")
-  const [productSuggestions, setProductSuggestions] = useState<Product[]>([])
+  const [suggestions, setSuggestions] = useState<ProductSearchResult[]>([])
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState(false)
   const [showDropdown, setShowDropdown] = useState(false)
+  const [activeIndex, setActiveIndex] = useState(-1)
   const dropdownRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-
-  const debouncedQuery = useDebounce(searchQuery, 150)
+  const debouncedQuery = useDebouncedValue(searchQuery.trim(), 250)
+  const normalizedQuery = debouncedQuery.toLocaleLowerCase()
 
   useEffect(() => {
-    if (onClose && inputRef.current) {
-      inputRef.current.focus()
-    }
+    if (onClose) inputRef.current?.focus()
   }, [onClose])
 
   useEffect(() => {
-    const fetchProductSuggestions = async () => {
-      if (!debouncedQuery.trim()) {
-        setProductSuggestions([])
-        setShowDropdown(false)
-        return
-      }
+    if (normalizedQuery.length < MIN_QUERY_LENGTH) {
+      setSuggestions([])
+      setLoading(false)
+      setError(false)
+      setActiveIndex(-1)
+      return
+    }
 
-      // Check cache first
-      if (searchCache.has(debouncedQuery)) {
-        const cachedProducts = searchCache.get(debouncedQuery)!
-        const sortedProducts = sortByRelevance(cachedProducts, debouncedQuery)
-        setProductSuggestions(sortedProducts)
-        setShowDropdown(true)
-        return
-      }
+    const cached = readCache(normalizedQuery)
+    if (cached) {
+      setSuggestions(cached)
+      setLoading(false)
+      setError(false)
+      setShowDropdown(true)
+      return
+    }
 
-      setLoading(true)
-      try {
-        const response = await fetch(
-          `/api/products?query=${encodeURIComponent(debouncedQuery)}`
-        )
-        if (response.ok) {
-          const products = await response.json()
+    const controller = new AbortController()
+    setLoading(true)
+    setError(false)
+    setShowDropdown(true)
 
-          // Sort by relevance before caching and displaying
-          const sortedProducts = sortByRelevance(products, debouncedQuery)
-
-          searchCache.set(debouncedQuery, products)
-          setProductSuggestions(sortedProducts)
-          setShowDropdown(true)
+    void fetch(
+      `/api/products/search?q=${encodeURIComponent(debouncedQuery)}&limit=8`,
+      { signal: controller.signal }
+    )
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`Search failed: ${response.status}`)
+        const data = (await response.json()) as {
+          products?: ProductSearchResult[]
         }
-      } catch (error) {
-        console.error("Error fetching product suggestions:", error)
-      } finally {
-        setLoading(false)
-      }
-    }
+        return Array.isArray(data.products) ? data.products : []
+      })
+      .then((products) => {
+        writeCache(normalizedQuery, products)
+        setSuggestions(products)
+        setActiveIndex(-1)
+      })
+      .catch((requestError: unknown) => {
+        if (requestError instanceof DOMException && requestError.name === "AbortError") {
+          return
+        }
+        setSuggestions([])
+        setError(true)
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
 
-    fetchProductSuggestions()
-  }, [debouncedQuery])
-
-  const handleClear = () => {
-    setSearchQuery("")
-    setShowDropdown(false)
-    if (onClose) {
-      onClose()
-    }
-  }
-
-  const handleSubmit = () => {
-    if (searchQuery.trim()) {
-      setShowDropdown(false)
-      if (onClose) {
-        onClose()
-      }
-    }
-  }
-
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter") {
-      handleSubmit()
-    }
-  }
+    return () => controller.abort()
+  }, [debouncedQuery, normalizedQuery])
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      if (
-        dropdownRef.current &&
-        !dropdownRef.current.contains(event.target as Node)
-      ) {
+      if (!dropdownRef.current?.contains(event.target as Node)) {
         setShowDropdown(false)
+        setActiveIndex(-1)
       }
     }
 
     document.addEventListener("mousedown", handleClickOutside)
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside)
-    }
+    return () => document.removeEventListener("mousedown", handleClickOutside)
   }, [])
+
+  const closeSearch = () => {
+    setShowDropdown(false)
+    setActiveIndex(-1)
+    onClose?.()
+  }
+
+  const openProduct = (product: ProductSearchResult) => {
+    if (!product.slug) return
+    closeSearch()
+    router.push(`/products/${product.slug}`)
+  }
+
+  const submitSearch = (event?: FormEvent) => {
+    event?.preventDefault()
+    const query = searchQuery.trim()
+    if (query.length < MIN_QUERY_LENGTH) {
+      inputRef.current?.focus()
+      return
+    }
+
+    if (activeIndex >= 0 && suggestions[activeIndex]) {
+      openProduct(suggestions[activeIndex])
+      return
+    }
+
+    closeSearch()
+    router.push(`/search?q=${encodeURIComponent(query)}`)
+  }
+
+  const viewAllResults = () => {
+    const query = searchQuery.trim()
+    if (query.length < MIN_QUERY_LENGTH) return
+    closeSearch()
+    router.push(`/search?q=${encodeURIComponent(query)}`)
+  }
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "ArrowDown" && suggestions.length) {
+      event.preventDefault()
+      setShowDropdown(true)
+      setActiveIndex((current) => (current + 1) % suggestions.length)
+    } else if (event.key === "ArrowUp" && suggestions.length) {
+      event.preventDefault()
+      setActiveIndex((current) =>
+        current <= 0 ? suggestions.length - 1 : current - 1
+      )
+    } else if (event.key === "Escape") {
+      setShowDropdown(false)
+      setActiveIndex(-1)
+    }
+  }
+
+  const clearSearch = () => {
+    setSearchQuery("")
+    setSuggestions([])
+    setError(false)
+    setShowDropdown(false)
+    setActiveIndex(-1)
+    inputRef.current?.focus()
+  }
+
+  const canShowDropdown =
+    showDropdown && searchQuery.trim().length >= MIN_QUERY_LENGTH
 
   return (
     <div className="relative w-full" ref={dropdownRef}>
-      <div className="relative flex items-center w-full">
+      <form onSubmit={submitSearch} role="search" className="relative">
         <input
           ref={inputRef}
-          type="text"
+          type="search"
           value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
+          onChange={(event) => {
+            setSearchQuery(event.target.value)
+            setShowDropdown(true)
+          }}
           onKeyDown={handleKeyDown}
-          onFocus={() => searchQuery.trim() && setShowDropdown(true)}
-          placeholder="Search products..."
-          className="w-full pl-4 pr-10 py-2.5 bg-white border border-gray-300 rounded-full text-sm focus:border-green-600 focus:ring-2 focus:ring-green-600 focus:ring-opacity-20 outline-none transition-all"
+          onFocus={() =>
+            searchQuery.trim().length >= MIN_QUERY_LENGTH &&
+            setShowDropdown(true)
+          }
+          placeholder="Search products or categories..."
+          className="w-full rounded-full border border-gray-300 bg-white py-2.5 pl-4 pr-20 text-sm outline-none transition-all focus:border-green-600 focus:ring-2 focus:ring-green-600/20"
           aria-label="Search products"
+          aria-expanded={canShowDropdown}
+          aria-controls="product-search-results"
+          aria-autocomplete="list"
+          autoComplete="off"
         />
-        {searchQuery ? (
+        {searchQuery && (
           <button
             type="button"
-            onClick={handleClear}
-            className="absolute right-9 p-1 text-gray-400 hover:text-gray-600 transition-colors"
+            onClick={clearSearch}
+            className="absolute right-10 top-1/2 -translate-y-1/2 p-1 text-gray-400 transition-colors hover:text-gray-700"
             aria-label="Clear search"
           >
             <X className="h-4 w-4" />
           </button>
-        ) : null}
+        )}
         <button
-          type="button"
-          onClick={handleSubmit}
-          className="absolute right-2 p-1.5 text-green-600 hover:text-green-700 transition-colors"
-          aria-label="Submit search"
+          type="submit"
+          className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-green-700 transition-colors hover:text-green-800"
+          aria-label="Search"
         >
           <Search className="h-5 w-5" />
         </button>
-      </div>
+      </form>
 
-      {showDropdown && (
-        <div className="absolute z-50 w-full mt-2 bg-white border border-gray-200 rounded-xl shadow-xl max-h-96 overflow-hidden">
+      {canShowDropdown && (
+        <div
+          id="product-search-results"
+          role="listbox"
+          className="absolute z-50 mt-2 max-h-96 w-full overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl"
+        >
           {loading ? (
-            <div className="p-3 space-y-2">
-              {[...Array(3)].map((_, i) => (
-                <div key={i} className="flex items-center gap-3 p-2">
-                  <div className="w-12 h-12 bg-gray-200 rounded-lg animate-pulse"></div>
+            <div className="space-y-2 p-3" aria-label="Searching products">
+              {[0, 1, 2].map((item) => (
+                <div key={item} className="flex animate-pulse items-center gap-3 p-2">
+                  <div className="h-12 w-12 rounded-lg bg-gray-200" />
                   <div className="flex-1 space-y-2">
-                    <div className="h-4 bg-gray-200 rounded animate-pulse w-3/4"></div>
-                    <div className="h-3 bg-gray-200 rounded animate-pulse w-1/2"></div>
+                    <div className="h-4 w-3/4 rounded bg-gray-200" />
+                    <div className="h-3 w-1/2 rounded bg-gray-200" />
                   </div>
                 </div>
               ))}
             </div>
-          ) : productSuggestions.length > 0 ? (
-            <div className="overflow-y-auto max-h-96">
-              <div className="px-3 py-2 text-xs font-medium text-gray-500 bg-gray-50 border-b border-gray-100">
-                {productSuggestions.length}{" "}
-                {productSuggestions.length === 1 ? "result" : "results"} found
+          ) : error ? (
+            <div className="p-5 text-center text-sm text-gray-600">
+              Search is temporarily unavailable. Press Enter to view results.
+            </div>
+          ) : suggestions.length ? (
+            <>
+              <div className="border-b border-gray-100 bg-gray-50 px-3 py-2 text-xs font-medium text-gray-500">
+                {suggestions.length} suggestion{suggestions.length === 1 ? "" : "s"}
               </div>
-              <ul className="divide-y divide-gray-100">
-                {productSuggestions.slice(0, 8).map((product) => {
-                  const isExactMatch =
-                    product.title.toLowerCase() ===
-                    debouncedQuery.toLowerCase().trim()
-
-                  return (
-                    <li key={product.id}>
-                      <button
-                        onClick={() => {
-                          setShowDropdown(false)
-                          onClose?.()
-                          window.location.href = `/products/${product.slug}`
-                        }}
-                        className="w-full flex items-center gap-3 p-3 hover:bg-gray-50 transition-colors group text-left"
-                      >
-                        {product.images && (
-                          <div className="flex-shrink-0 w-12 h-12 bg-gray-100 rounded-lg overflow-hidden">
-                            <Image
-                              src={product.images[0]?.url}
-                              height={25}
-                              width={25}
-                              alt={product.title}
-                              className="w-full h-full object-cover"
-                            />
-                          </div>
+              <ul className="max-h-80 overflow-y-auto py-1">
+                {suggestions.map((product, index) => (
+                  <li key={product.id} role="option" aria-selected={index === activeIndex}>
+                    <button
+                      type="button"
+                      onMouseEnter={() => setActiveIndex(index)}
+                      onClick={() => openProduct(product)}
+                      className={`flex w-full items-center gap-3 p-3 text-left transition-colors ${
+                        index === activeIndex ? "bg-green-50" : "hover:bg-gray-50"
+                      }`}
+                    >
+                      <div className="relative h-12 w-12 flex-shrink-0 overflow-hidden rounded-lg bg-gray-100">
+                        {product.imageUrl && (
+                          <Image
+                            src={product.imageUrl}
+                            alt=""
+                            fill
+                            sizes="48px"
+                            className="object-cover"
+                          />
                         )}
-                        <div className="flex-grow min-w-0">
-                          <div className="flex items-center gap-2">
-                            <p className="text-sm font-medium text-gray-900 line-clamp-1 group-hover:text-green-600 transition-colors">
-                              <HighlightMatch
-                                text={product.title}
-                                query={debouncedQuery}
-                              />
-                            </p>
-                            {/* {isExactMatch && (
-                              <span className="flex-shrink-0 px-2 py-0.5 text-xs font-medium bg-green-100 text-green-700 rounded-full">
-                                Exact match
-                              </span>
-                            )} */}
-                          </div>
-                          <p className="text-xs text-gray-500 mt-0.5">
-                            {product.categoryName}
-                          </p>
-                        </div>
-                        <Search className="w-4 h-4 text-gray-400 group-hover:text-green-600 transition-colors flex-shrink-0" />
-                      </button>
-                    </li>
-                  )
-                })}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-gray-900">
+                          <HighlightMatch text={product.title} query={debouncedQuery} />
+                        </p>
+                        <p className="mt-0.5 truncate text-xs text-gray-500">
+                          {product.categoryName}
+                        </p>
+                      </div>
+                    </button>
+                  </li>
+                ))}
               </ul>
-              {productSuggestions.length > 8 && (
-                <div className="px-3 py-2 text-xs text-center text-gray-500 bg-gray-50 border-t border-gray-100">
-                  +{productSuggestions.length - 8} more results
-                </div>
-              )}
+              <button
+                type="button"
+                onClick={viewAllResults}
+                className="w-full border-t border-gray-100 bg-gray-50 px-3 py-2 text-center text-xs font-medium text-green-700 hover:bg-green-50"
+              >
+                View all results for “{searchQuery.trim()}”
+              </button>
+            </>
+          ) : (
+            <div className="p-6 text-center">
+              <p className="text-sm font-medium text-gray-900">No products found</p>
+              <p className="mt-1 text-xs text-gray-500">Try a product or category name.</p>
             </div>
-          ) : debouncedQuery ? (
-            <div className="p-8 text-center">
-              <div className="inline-flex items-center justify-center w-12 h-12 bg-gray-100 rounded-full mb-3">
-                <Search className="w-6 h-6 text-gray-400" />
-              </div>
-              <p className="text-sm font-medium text-gray-900 mb-1">
-                No products found
-              </p>
-              <p className="text-xs text-gray-500">
-                Try searching with different keywords
-              </p>
-            </div>
-          ) : null}
+          )}
         </div>
       )}
     </div>

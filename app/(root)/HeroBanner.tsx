@@ -72,11 +72,10 @@ const HeroBanner = () => {
             <Image
               src={slide.image}
               alt={`Slide ${index + 1}`}
-              layout="fill"
-              objectFit="cover"
-              quality={100}
+              fill
               priority={index === 0}
-              className="absolute"
+              sizes="100vw"
+              className="absolute object-cover"
             />
 
             {/* Animated Text */}

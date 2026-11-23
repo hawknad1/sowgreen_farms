@@ -91,11 +91,11 @@ function TheMenu() {
     <NavigationMenu className="hidden lg:flex justify-start mx-4">
       <NavigationMenuList className="flex items-center px-5 py-3.5">
         <NavigationMenuItem>
-          <Link href="/" legacyBehavior passHref>
-            <NavigationMenuLink className={customNavigationMenuTriggerStyle()}>
+          <NavigationMenuLink asChild>
+            <Link href="/" className={customNavigationMenuTriggerStyle()}>
               Home
-            </NavigationMenuLink>
-          </Link>
+            </Link>
+          </NavigationMenuLink>
         </NavigationMenuItem>
 
         <NavigationMenuItem>
@@ -122,16 +122,17 @@ function TheMenu() {
                     </ListItem>
                   ))}
               <li className="col-span-full">
-                <Link href="/products" passHref legacyBehavior>
-                  <NavigationMenuLink
+                <NavigationMenuLink asChild>
+                  <Link
+                    href="/products"
                     className={cn(
                       "flex justify-center items-center py-2 px-4 rounded-md text-sm font-medium transition-colors bg-sowgren_Color text-white hover:bg-sowgren_Color/90",
                       "focus:outline-none focus:ring-2 focus:ring-sowgren_Color focus:ring-offset-2"
                     )}
                   >
                     View All Products
-                  </NavigationMenuLink>
-                </Link>
+                  </Link>
+                </NavigationMenuLink>
               </li>
             </ul>
           </NavigationMenuContent>
@@ -178,11 +179,14 @@ function TheMenu() {
         </NavigationMenuItem>
 
         <NavigationMenuItem>
-          <Link href="/discount" legacyBehavior passHref>
-            <NavigationMenuLink className={customNavigationMenuTriggerStyle()}>
+          <NavigationMenuLink asChild>
+            <Link
+              href="/discount"
+              className={customNavigationMenuTriggerStyle()}
+            >
               Sale
-            </NavigationMenuLink>
-          </Link>
+            </Link>
+          </NavigationMenuLink>
         </NavigationMenuItem>
       </NavigationMenuList>
     </NavigationMenu>

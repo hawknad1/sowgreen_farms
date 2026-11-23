@@ -1,39 +1,68 @@
-// This function assumes your API is running and accessible at the URL in your environment variables.
-// It handles fetching from an external or internal API.
-// const API_URL = process.env.API_URL || "http://localhost:1337" // Make sure this is set in your .env file!
+import { unstable_cache } from "next/cache"
+import prisma from "@/lib/prismadb"
+import { TaxService } from "@/lib/serviceCharge"
+import type { Product } from "@/types"
+import { PRODUCT_COLLECTION_CATEGORIES } from "@/lib/product-collections"
 
-export const dynamic = "force-dynamic" // Force dynamic rendering
+export const getPopularProducts = unstable_cache(
+  async () => {
+    const products = await prisma.product.findMany({
+      include: { variants: true, partner: true },
+      orderBy: { purchaseCount: "desc" },
+      take: 10,
+    })
+    return TaxService.applyTaxToProducts(products as unknown as Product[])
+  },
+  ["homepage-popular-products"],
+  { revalidate: 300, tags: ["products", "tax-rate"] }
+)
 
-export async function getPopularProducts() {
-  try {
-    // We fetch the popular products for the main product carousel
-    const res = await fetch(
-      `${process.env.NEXT_PUBLIC_BASE_URL}/api/products/popular`,
-      { cache: "no-store" }
-    ) // Revalidate every hour
-    if (!res.ok) return []
-    return res.json()
-  } catch (error) {
-    console.error("Failed to fetch popular products:", error)
-    return []
-  }
-}
+export const getFreshProduceProducts = unstable_cache(
+  async () => {
+    const products = await prisma.product.findMany({
+      where: {
+        categoryName: { in: [...PRODUCT_COLLECTION_CATEGORIES.fresh] },
+      },
+      include: { variants: true, partner: true },
+      orderBy: [{ purchaseCount: "desc" }, { title: "asc" }],
+      take: 10,
+    })
+    return TaxService.applyTaxToProducts(products as unknown as Product[])
+  },
+  ["homepage-fresh-produce-products"],
+  { revalidate: 300, tags: ["products", "tax-rate"] }
+)
 
-export async function getCategories() {
-  try {
-    const res = await fetch(
-      `${process.env.NEXT_PUBLIC_BASE_URL}/api/categories`,
-      { cache: "no-store" }
-    )
-    if (!res.ok) return []
-    return res.json()
-  } catch (error) {
-    console.error("Failed to fetch categories:", error)
-    return []
-  }
-}
+export const getPantryProducts = unstable_cache(
+  async () => {
+    const products = await prisma.product.findMany({
+      where: {
+        categoryName: {
+          in: [...PRODUCT_COLLECTION_CATEGORIES.pantry],
+        },
+      },
+      include: { variants: true, partner: true },
+      orderBy: [{ purchaseCount: "desc" }, { title: "asc" }],
+      take: 10,
+    })
+    return TaxService.applyTaxToProducts(products as unknown as Product[])
+  },
+  ["homepage-pantry-products"],
+  { revalidate: 300, tags: ["products", "tax-rate"] }
+)
 
-// NOTE: You likely don't need to fetch ALL orders and customer details on the homepage
-// for every visitor. This data is usually fetched on a protected user-specific page.
-// We will skip fetching them on the main page for performance reasons.
-// If you need them for a logged-in user, this would be handled differently.
+export const getCategories = unstable_cache(
+  () =>
+    prisma.category.findMany({
+      select: {
+        id: true,
+        categoryName: true,
+        imageUrl: true,
+        link: true,
+        href: true,
+      },
+      orderBy: { categoryName: "asc" },
+    }),
+  ["homepage-categories"],
+  { revalidate: 900, tags: ["categories"] }
+)

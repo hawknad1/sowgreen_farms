@@ -1,16 +1,13 @@
 "use client"
 import { Button } from "@/components/ui/button"
 import { formatCurrency } from "@/lib/utils"
-import { useUserStore } from "@/store"
 import { Loader2 } from "lucide-react"
 
 interface PaymentConfirmationSectionProps {
   formattedSubtotal?: string
   formattedDelivery?: string
   deliveryFee: number
-  deductedBalance: number
   updatedOrderTotal: number
-  formattedTotal: string
   balance: number | undefined | null
   total: number
   isConfirming: boolean
@@ -21,25 +18,21 @@ interface PaymentConfirmationSectionProps {
     status: string
     reference: string
   }) => Promise<void>
-  remainingAmount: number
 }
 
 // Extracted Payment Confirmation Section for better readability
 const PaymentConfirmationSection = ({
   formattedSubtotal,
   formattedDelivery,
-  deductedBalance,
   deliveryFee,
-  formattedTotal,
   balance,
   total,
   updatedOrderTotal,
   isConfirming,
   router,
   handlePaystackSuccessAction,
-  remainingAmount,
 }: PaymentConfirmationSectionProps) => {
-  const { user } = useUserStore()
+  const safeBalance = Number.isFinite(balance) ? Number(balance) : 0
 
   return (
     <>
@@ -71,16 +64,18 @@ const PaymentConfirmationSection = ({
               {formatCurrency(balance, "GHS")}
             </span>
           </div> */}
-          <div
-            className={`flex justify-between ${
-              balance < 0 ? " text-red-600" : " text-green-600"
-            }`}
-          >
-            <span>{balance < 0 ? "Balance Due" : "Credit Balance"}</span>
-            <span className="font-medium">
-              {formatCurrency(Math.abs(balance), "GHS")}
-            </span>
-          </div>
+          {safeBalance !== 0 && (
+            <div
+              className={`flex justify-between ${
+                safeBalance < 0 ? " text-red-600" : " text-green-600"
+              }`}
+            >
+              <span>{safeBalance < 0 ? "Balance Due" : "Credit Balance"}</span>
+              <span className="font-medium">
+                {formatCurrency(Math.abs(safeBalance), "GHS")}
+              </span>
+            </div>
+          )}
           <div className="flex justify-between items-center text-gray-700">
             <span>Total Amount:</span>
             <span className="font-medium">
@@ -89,7 +84,7 @@ const PaymentConfirmationSection = ({
           </div>
           <div className="border-t border-gray-300 pt-3 mt-3 flex justify-between items-center text-xl font-bold text-primary">
             <span className="font-bold text-red-500 text-base">Total Due:</span>
-            {balance > 0 || balance < 0 ? (
+            {safeBalance !== 0 ? (
               <p className=" text-red-500 text-base">
                 {formatCurrency(Number(updatedOrderTotal), "GHS") || "No total"}
               </p>

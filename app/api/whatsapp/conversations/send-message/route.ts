@@ -5,6 +5,7 @@ import { getTemplateMapFromBase64 } from "@/lib/twilio/template"
 import { prepareOrderDetails } from "@/lib/twilio/prepareOrderDetails"
 import prisma from "@/lib/prismadb"
 import { auth } from "@/auth"
+import { logTwilioError } from "@/lib/twilio/safe-error"
 
 interface Staff {
   fullName: string
@@ -560,7 +561,7 @@ export async function POST(request: NextRequest) {
       dateCreated: message.dateCreated,
     })
   } catch (error: unknown) {
-    console.error("Error sending message:", error)
+    logTwilioError("Error sending conversation message", error)
     let errorMessage = "Failed to send message."
     let statusCode = 500
     let errorDetails: any = null

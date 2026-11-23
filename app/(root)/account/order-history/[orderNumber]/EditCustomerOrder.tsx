@@ -115,7 +115,7 @@ const EditCustomerOrder = ({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           products: orderDetails.products,
-          total: subtotal,
+          subtotal,
           deliveryFee,
           updatedOrderTotal,
         }),

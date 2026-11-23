@@ -1,11 +1,11 @@
-import { Metadata } from "next"
+import type { Metadata } from "next"
 
-// app/products/layout.tsx
 export const metadata: Metadata = {
-  title: "Profile",
+  title: "My Profile",
+  description: "Manage your Sowgreen account and delivery preferences.",
 }
 
-export default function ProductsLayout({
+export default function ProfileLayout({
   children,
 }: {
   children: React.ReactNode

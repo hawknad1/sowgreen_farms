@@ -1,16 +1,22 @@
+import { parseJsonWithSchema } from "@/lib/api/validation"
 import { NextResponse } from "next/server"
+import { z } from "zod"
+import { paymentMatches, verifyPaystackReference } from "@/lib/paystack"
+import { requireUser } from "@/lib/api/authz"
+
+const verifyTransactionSchema = z.object({
+  reference: z.string().min(1, "Reference is required"),
+  expectedAmount: z.number().positive(),
+})
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json()
-    const { reference } = body
+    const userResult = await requireUser()
+    if (!userResult.ok) return userResult.response
 
-    if (!reference) {
-      return NextResponse.json(
-        { error: "Reference is required" },
-        { status: 400 }
-      )
-    }
+    const parsed = await parseJsonWithSchema(request, verifyTransactionSchema)
+    if (!parsed.ok) return parsed.response
+    const { reference, expectedAmount } = parsed.data
 
     if (reference === "cash-on-delivery") {
       // Handle non-Paystack transactions
@@ -22,37 +28,29 @@ export async function POST(request: Request) {
       })
     }
 
-    const response = await fetch(
-      `https://api.paystack.co/transaction/verify/${reference}`,
-      {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${process.env.PAYSTACK_SECRET_TEST_KEY}`,
-          "Content-Type": "application/json",
-        },
-      }
-    )
-
-    const data = await response.json()
-
-    if (data.status) {
+    const transaction = await verifyPaystackReference(reference)
+    if (paymentMatches({
+      transaction,
+      expectedAmount,
+      expectedEmail: userResult.email,
+    })) {
       return NextResponse.json({
         status: "success",
-        paymentMode: data.data.channel,
-        cardType: data.data.authorization.card_type,
-        last4Digits: data.data.authorization.last4,
+        paymentMode: transaction.channel,
+        cardType: transaction.cardType,
+        last4Digits: transaction.last4Digits,
       })
     } else {
       return NextResponse.json(
         { error: "Failed to verify transaction" },
-        { status: 400 }
+        { status: 400 },
       )
     }
   } catch (error) {
     console.error("Error verifying transaction:", error)
     return NextResponse.json(
       { error: "Internal server error" },
-      { status: 500 }
+      { status: 500 },
     )
   }
 }

@@ -1,11 +1,13 @@
 import prisma from "@/lib/prismadb"
 import { NextResponse } from "next/server"
+import { requireRole } from "@/lib/api/authz"
 
-export async function GET(
-  req: Request,
-  { params }: { params: { id: string } }
-) {
+export async function GET(req: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params
   try {
+    const roleResult = await requireRole(["admin", "supervisor"])
+    if (!roleResult.ok) return roleResult.response
+
     const identifier = params.id.trim()
 
     // Determine whether the identifier is an email

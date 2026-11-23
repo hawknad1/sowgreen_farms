@@ -1,10 +1,12 @@
 import prisma from "@/lib/prismadb"
 import { NextResponse } from "next/server"
+import { requireRole } from "@/lib/api/authz"
 
-export async function DELETE(
-  request: Request,
-  { params }: { params: { slug: string } }
-) {
+export async function DELETE(request: Request, props: { params: Promise<{ slug: string }> }) {
+  const params = await props.params
+  const roleResult = await requireRole(["admin", "supervisor"])
+  if (!roleResult.ok) return roleResult.response
+
   // const { id } = params
   const { slug } = params
 

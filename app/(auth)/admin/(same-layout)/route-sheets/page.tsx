@@ -1,7 +1,12 @@
 "use client"
 import React, { useEffect, useState } from "react"
 import { Order } from "@/types"
-import RouteSheetTable from "./RouteSheetTable"
+import dynamic from "next/dynamic"
+
+const RouteSheetTable = dynamic(() => import("./RouteSheetTable"), {
+  ssr: false,
+  loading: () => <div className="p-6">Loading route sheet…</div>,
+})
 
 const RiderListPage = () => {
   const [list, setList] = useState<Order[]>([])

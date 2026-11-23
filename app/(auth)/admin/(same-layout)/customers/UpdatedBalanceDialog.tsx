@@ -13,13 +13,15 @@ import React, { forwardRef, useState } from "react"
 
 import UpdateBalanceForm from "./UpdateBalanceForm"
 import { Banknote } from "lucide-react"
+import type { UserDetailType } from "@/types"
 
 interface Props {
-  customer: any
+  customer: UserDetailType
+  onBalanceUpdated: (customerId: string, balance: number) => void
 }
 
 const UpdateBalanceDialog = forwardRef<HTMLDivElement, Props>(
-  ({ customer }, ref) => {
+  ({ customer, onBalanceUpdated }, ref) => {
     const [isOpen, setIsOpen] = useState(false)
 
     return (
@@ -37,11 +39,17 @@ const UpdateBalanceDialog = forwardRef<HTMLDivElement, Props>(
             </Button>
           </DialogTrigger>
 
-          <DialogContent>
+          <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain sm:max-w-xl">
             <DialogHeader>
               <DialogTitle>Update Customer Balance</DialogTitle>
             </DialogHeader>
-            <UpdateBalanceForm customer={customer} />
+            <UpdateBalanceForm
+              customer={customer}
+              onUpdated={(balance) => {
+                onBalanceUpdated(customer.id, balance)
+                setIsOpen(false)
+              }}
+            />
             <DialogFooter />
           </DialogContent>
         </Dialog>

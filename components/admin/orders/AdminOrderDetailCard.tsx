@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useEffect, useState } from "react"
+import React, { useCallback, useEffect, useState } from "react"
 import DisplayOrder from "./DisplayOrder"
 import StatusPopup from "./StatusPopup"
 import DeleteOrderDialog from "./dialogs/DeleteOrderDialog"
@@ -64,7 +64,7 @@ const AdminOrderDetailCard = ({ orders }: { orders: Order }) => {
 
   // console.log(specialNotes, "special Note")
 
-  const loadMessages = async () => {
+  const loadMessages = useCallback(async () => {
     try {
       const res = await fetch(
         `/api/orders/${orders.id}/messages?timestamp=${new Date().getTime()}`,
@@ -89,7 +89,7 @@ const AdminOrderDetailCard = ({ orders }: { orders: Order }) => {
     } catch (error) {
       console.error("Failed to load messages:", error)
     }
-  }
+  }, [orders.id])
 
   // Add this useEffect hook to your component
   useEffect(() => {
@@ -106,7 +106,7 @@ const AdminOrderDetailCard = ({ orders }: { orders: Order }) => {
 
     const intervalId = setInterval(pollMessages, pollInterval)
     return () => clearInterval(intervalId) // Cleanup on unmount or when dialog closes
-  }, [isNotesOpen, orders?.id]) // Re-run when dialog opens/closes or order changes
+  }, [isNotesOpen, loadMessages])
 
   // Fetch user details if email is provided
   useEffect(() => {
@@ -257,12 +257,13 @@ const AdminOrderDetailCard = ({ orders }: { orders: Order }) => {
 
   useEffect(() => {
     loadMessages()
+  }, [loadMessages])
 
-    // Calculate unread messages when messages change
+  useEffect(() => {
     setUnreadCount(
       messages.filter((msg) => msg.sender === "customer" && !msg.read).length
     )
-  }, [orders?.id]) // Re-run if `orders.id` changes
+  }, [messages])
 
   const handleOpenNotes = () => {
     setIsNotesOpen(true)

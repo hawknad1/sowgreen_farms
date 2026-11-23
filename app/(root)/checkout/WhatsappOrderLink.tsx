@@ -50,15 +50,20 @@ interface WhatsAppOrderLinkProps {
   order: Order
 }
 
+export function getWhatsAppOrderUrl(order: Order) {
+  const orderId = order?.id || "unknown"
+  return `https://wa.me/15557258086?text=${encodeURIComponent(
+    `View Order #${orderId}`
+  )}`
+}
+
 export function whatsAppOrderLink({
   order,
 }: WhatsAppOrderLinkProps): ReactElement {
   const orderId = order?.id || "unknown"
   const phoneNumber = order?.shippingAddress?.phone
 
-  const whatsappLink = `https://wa.me/15557258086?text=${encodeURIComponent(
-    `View Order #${orderId}`
-  )}`
+  const whatsappLink = getWhatsAppOrderUrl(order)
 
   return (
     <div className="mt-6 border-t pt-4">

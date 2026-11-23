@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState } from "react"
+import { Button } from "@/components/ui/button"
 import {
   Dialog,
   DialogContent,
@@ -10,159 +10,96 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
-import { Button } from "@/components/ui/button"
-import { toast } from "react-hot-toast"
-import { Order } from "@/types"
-import { AlertDestructive } from "@/components/alerts/AlertDestructive"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
-import { SquarePen } from "lucide-react"
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form"
-import { useForm } from "react-hook-form"
-import { zodResolver } from "@hookform/resolvers/zod"
-import { EditNotesSchema, StaffSchema } from "@/schemas"
-import { z } from "zod"
-import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import type { CustomerOrderDetail } from "@/types/customer-order-detail"
+import { SquarePen } from "lucide-react"
+import { useRouter } from "next/navigation"
+import { useState } from "react"
+import toast from "react-hot-toast"
 
-interface Props {
-  order: Order
-  children?: React.ReactNode
-  className?: string
-}
+export default function EditNotesDialog({
+  order,
+}: {
+  order: CustomerOrderDetail
+}) {
+  const router = useRouter()
+  const [open, setOpen] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [notes, setNotes] = useState(order.specialNotes)
+  const canEdit = order.status === "processing" && order.paymentAction !== "paid"
 
-const EditNotesDialog = ({ order, className }: Props) => {
-  const [isCancelling, setIsCancelling] = useState(false)
-  const [isOpen, setIsOpen] = useState(false)
-  const [isSaving, setIsSaving] = useState(false)
-
-  const form = useForm<z.infer<typeof EditNotesSchema>>({
-    resolver: zodResolver(EditNotesSchema),
-    defaultValues: {
-      specialNotes: order?.specialNotes,
-    },
-  })
-
-  const buttonDisabled =
-    order?.status === "cancelled" || order?.paymentAction === "paid"
-
-  const onSubmit = async (values: z.infer<typeof EditNotesSchema>) => {
-    setIsSaving(true)
+  const save = async () => {
+    setSaving(true)
     try {
-      const res = await fetch(`/api/orders/${order?.id}`, {
-        method: "PUT",
+      const response = await fetch(`/api/orders/${order.id}/notes`, {
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          specialNotes: values.specialNotes,
-        }),
+        body: JSON.stringify({ specialNotes: notes }),
       })
-
-      if (!res.ok) {
-        throw new Error("Couldnt update staff")
+      const result = (await response
+        .json()
+        .catch((): null => null)) as { message?: string } | null
+      if (!response.ok) {
+        throw new Error(result?.message || "Unable to update order notes")
       }
-
-      window.location.reload()
+      toast.success("Order notes updated")
+      setOpen(false)
+      router.refresh()
     } catch (error) {
-      console.log(error)
+      toast.error(error instanceof Error ? error.message : "Unable to update notes")
     } finally {
-      setIsSaving(false)
+      setSaving(false)
     }
   }
 
   return (
-    <Dialog open={isOpen} onOpenChange={setIsOpen}>
-      <div className="flex justify-between items-center mt-2">
-        <div>
-          <h3 className="font-medium text-sm">
-            NOTES: <br />
-            <span className="text-sm line-clamp-1">{order?.specialNotes}</span>
-          </h3>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <div className="mt-4 flex items-start justify-between border-t border-gray-100 pt-4">
+        <div className="min-w-0 pr-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+            Order notes
+          </p>
+          <p className="mt-1 whitespace-pre-wrap text-sm text-gray-700">
+            {order.specialNotes || "No notes added"}
+          </p>
         </div>
-        <TooltipProvider>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <DialogTrigger asChild>
-                <button
-                  disabled={buttonDisabled}
-                  className={`p-2 rounded-sm  ${
-                    order?.status === "confirmed" &&
-                    "bg-gray-200/70 hover:bg-gray-200/50"
-                  }`}
-                >
-                  <SquarePen className="w-4 h-4" />
-                </button>
-              </DialogTrigger>
-            </TooltipTrigger>
-            <TooltipContent>
-              <p>Edit notes</p>
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
+        <DialogTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            disabled={!canEdit}
+            aria-label={order.specialNotes ? "Edit order notes" : "Add order notes"}
+          >
+            <SquarePen className="h-4 w-4" />
+          </Button>
+        </DialogTrigger>
       </div>
-
-      <DialogContent
-        className={` ${
-          order?.status === "confirmed" || order?.repliedNotes.length > 1
-            ? "max-w-2xl h-fit p-1 rounded-lg"
-            : "max-w-2xl h-fit flex flex-col py-3 scrollbar-hide overflow-y-scroll rounded-lg"
-        }`}
-      >
-        {order?.status === "confirmed" || order?.repliedNotes.length > 1 ? (
-          <AlertDestructive message="Your order is being confirmed and cannot be modified at this moment." />
-        ) : (
-          <Form {...form}>
-            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-8">
-              <FormField
-                control={form.control}
-                name="specialNotes"
-                render={({ field }) => (
-                  <FormItem className="flex-1 min-w-[200px]">
-                    <FormLabel>Edit Notes</FormLabel>
-                    <FormControl>
-                      <Textarea
-                        placeholder="Edit notes"
-                        aria-label="special notes"
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <div className="flex gap-x-4">
-                {/* <Button type="submit" disabled={isSaving} className="w-full">
-                  {isSaving ? (
-                    <span className="loading loading-infinity loading-md"></span>
-                  ) : (
-                    "Save changes"
-                  )}
-                </Button> */}
-                <Button type="submit" disabled={isSaving} className="w-full">
-                  {isSaving ? (
-                    <span className="loading loading-infinity loading-md"></span>
-                  ) : (
-                    "Save changes"
-                  )}
-                </Button>
-              </div>
-            </form>
-          </Form>
-        )}
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{order.specialNotes ? "Edit" : "Add"} order notes</DialogTitle>
+          <DialogDescription>
+            Add delivery instructions or other information for this order.
+          </DialogDescription>
+        </DialogHeader>
+        <Textarea
+          value={notes}
+          onChange={(event) => setNotes(event.target.value)}
+          maxLength={1000}
+          rows={5}
+          placeholder="Add order notes"
+          aria-label="Order notes"
+        />
+        <p className="text-right text-xs text-gray-500">{notes.length}/1000</p>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setOpen(false)} disabled={saving}>
+            Cancel
+          </Button>
+          <Button onClick={save} disabled={saving || notes === order.specialNotes}>
+            {saving ? "Saving…" : "Save notes"}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   )
 }
-
-export default EditNotesDialog

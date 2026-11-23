@@ -6,13 +6,20 @@ export async function sendSms(order: any) {
     `View Order #${order?.id}`
   )}`
 
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  }
+  if (process.env.INTERNAL_API_KEY) {
+    headers["x-internal-api-key"] = process.env.INTERNAL_API_KEY
+  }
+
   try {
     const response = await fetch("/api/sendSms", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({
         to: order?.shippingAddress?.phone,
-        message: "Hello, Tommy...Testing",
+        message,
       }),
     })
 

@@ -182,6 +182,8 @@ export type Product = {
   quantity: number
   title: string
   updatedAt: string
+  price?: number
+  originalPrice?: number
   variants: Variant[]
   wishLists: any[]
   rating?: number // Added as optional since it's used in sorting
@@ -227,8 +229,12 @@ export type Variant = {
   productId: string
   weight: number
   price: number
+  originalPrice?: number
   unit: string
   discountedPrice?: number
+  originalDiscountedPrice?: number
+  createdAt?: string | null
+  updatedAt?: string | null
 }
 
 export type PaymentInfo = {

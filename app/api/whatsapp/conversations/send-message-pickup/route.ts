@@ -10,7 +10,8 @@ import {
   prepareOrderPickupDetails,
 } from "@/lib/twilio/prepareOrderDetails"
 import prisma from "@/lib/prismadb"
-import { auth } from "@/auth"
+import { requireRole } from "@/lib/api/authz"
+import { logTwilioError } from "@/lib/twilio/safe-error"
 
 interface Staff {
   fullName: string
@@ -361,28 +362,8 @@ interface TwilioConversationsMessageCreateOptions {
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await auth()
-
-    if (!session) {
-      return NextResponse.json(
-        {
-          error: "Unauthorized - You must log in!",
-        },
-        { status: 401 }
-      )
-    }
-
-    // 2. Check user role (if you have admin/users distinction)
-    const user = await prisma.user.findUnique({
-      where: { email: session.user?.email },
-    })
-
-    if (user?.role !== "admin") {
-      return NextResponse.json(
-        { error: "Forbidden - You don't have permission" },
-        { status: 403 }
-      )
-    }
+    const roleResult = await requireRole(["admin", "supervisor"])
+    if (!roleResult.ok) return roleResult.response
 
     // Read configuration from environment variables
     const targetConversationSid =
@@ -574,7 +555,7 @@ export async function POST(request: NextRequest) {
       dateCreated: message.dateCreated,
     })
   } catch (error: unknown) {
-    console.error("Error sending message:", error)
+    logTwilioError("Error sending pickup conversation message", error)
     let errorMessage = "Failed to send message."
     let statusCode = 500
     let errorDetails: any = null

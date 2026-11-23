@@ -7,6 +7,8 @@ import { SessionProvider } from "next-auth/react"
 import "../globals.css"
 import { Toaster } from "react-hot-toast"
 import { BalanceProvider } from "@/context/BalanceContext"
+import TaxRateRefresh from "@/components/TaxRateRefresh"
+import { TaxService } from "@/lib/serviceCharge"
 
 // Define fonts
 const roboto = Roboto({
@@ -36,8 +38,12 @@ export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode
-}) {
+}): Promise<React.ReactElement> {
   const session = await auth()
+  const taxState = await TaxService.getCurrentTaxState().catch((): null => null)
+  const taxVersion = taxState
+    ? `${taxState.id ?? "none"}:${taxState.updatedAt ?? "none"}:${taxState.rate}`
+    : null
 
   return (
     <html lang="en" className={`${jost.variable} `}>
@@ -48,6 +54,10 @@ export default async function RootLayout({
       >
         <body className="min-h-screen flex flex-col">
           <BalanceProvider>
+            <TaxRateRefresh
+              initialVersion={taxVersion}
+              initialRate={taxState?.rate ?? null}
+            />
             {/* Sticky Navbar */}
             <header className="sticky top-0 z-50 bg-white w-full shadow-sm border-b">
               <Navbar />

@@ -1,6 +1,6 @@
-import { auth } from "@/auth"
 import prisma from "@/lib/prismadb"
 import { NextResponse } from "next/server"
+import { requireRole } from "@/lib/api/authz"
 
 // Force dynamic rendering
 export const dynamic = "force-dynamic"
@@ -33,26 +33,8 @@ export const dynamic = "force-dynamic"
 
 export async function GET(req: Request) {
   try {
-    const session = await auth()
-    if (!session) {
-      return NextResponse.json(
-        { error: "Unauthorized - You must be logged in" },
-        { status: 401 }
-      )
-    }
-
-    // 2. Check user role (if you have admin/users distinction)
-    const user = await prisma.user.findUnique({
-      where: { email: session.user?.email },
-    })
-
-    if (user?.role !== "admin") {
-      // Add this if you want admin-only access
-      return NextResponse.json(
-        { error: "Forbidden - You don't have permission" },
-        { status: 403 }
-      )
-    }
+    const roleResult = await requireRole(["admin", "supervisor"])
+    if (!roleResult.ok) return roleResult.response
 
     const users = await prisma.user.findMany({
       select: {
@@ -162,6 +144,9 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    const roleResult = await requireRole(["admin", "supervisor"])
+    if (!roleResult.ok) return roleResult.response
+
     const { name, address, city, country, dateOfBirth, phone } =
       await req.json()
 

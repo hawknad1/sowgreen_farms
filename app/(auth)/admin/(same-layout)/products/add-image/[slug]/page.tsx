@@ -1,10 +1,11 @@
 import { LoadImagesForm } from "@/components/forms/LoadImagesForm"
 import React from "react"
 
-const LoadImagesPage = ({ params }: { params: { slug: string } }) => {
+const LoadImagesPage = async ({ params }: { params: Promise<{ slug: string }> }) => {
+  const { slug } = await params
   return (
     <div>
-      <LoadImagesForm slug={params.slug} />
+      <LoadImagesForm slug={slug} />
     </div>
   )
 }

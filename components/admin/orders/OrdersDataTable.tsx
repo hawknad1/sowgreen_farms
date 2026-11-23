@@ -1,18 +1,6 @@
 "use client"
 
-import * as React from "react"
-import {
-  ColumnFiltersState,
-  SortingState,
-  VisibilityState,
-  flexRender,
-  getCoreRowModel,
-  getFilteredRowModel,
-  getPaginationRowModel,
-  getSortedRowModel,
-  useReactTable,
-} from "@tanstack/react-table"
-import { ChevronDown } from "lucide-react"
+import ExportDialog from "@/components/admin/Export"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -29,84 +17,180 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { columns } from "./columns" // Corrected import for the columns
-import { Order } from "@/types"
-import DataSkeletons from "../../skeletons/DataSkeletons"
-import Export from "../Export"
-import ExportDialog from "../Export"
+import type { AdminOrderRow, AdminOrdersPage } from "@/types/admin-dashboard"
+import type { Order } from "@/types"
+import {
+  ColumnFiltersState,
+  SortingState,
+  VisibilityState,
+  flexRender,
+  getCoreRowModel,
+  getFilteredRowModel,
+  getPaginationRowModel,
+  useReactTable,
+} from "@tanstack/react-table"
+import { ChevronDown } from "lucide-react"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import * as React from "react"
+import { columns } from "./columns"
+import DataSkeletons from "@/components/skeletons/DataSkeletons"
 
 interface OrdersProps {
-  loading: boolean
-  order: Order[]
+  order: AdminOrderRow[] | Order[]
+  loading?: boolean
+  pagination?: Pick<
+    AdminOrdersPage,
+    "page" | "pageSize" | "total" | "totalPages"
+  >
+  query?: string
+  status?: string
+  sort?: string
+  direction?: "asc" | "desc"
 }
 
-const OrdersDataTable = ({ order, loading }: OrdersProps) => {
-  const [sorting, setSorting] = React.useState<SortingState>([])
-  const [filterValue, setFilterValue] = React.useState<Order[]>([])
-
-  const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
-    []
-  )
+export default function OrdersDataTable({
+  order,
+  loading = false,
+  pagination,
+  query = "",
+  status = "",
+  sort = "createdAt",
+  direction = "desc",
+}: OrdersProps) {
+  const serverPaginated = Boolean(pagination)
+  const pageInfo = pagination ?? {
+    page: 1,
+    pageSize: 10,
+    total: order.length,
+    totalPages: Math.max(1, Math.ceil(order.length / 10)),
+  }
+  const router = useRouter()
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
+  const [searchValue, setSearchValue] = React.useState(query)
+  const [statusValue, setStatusValue] = React.useState(status)
+  const [sorting, setSorting] = React.useState<SortingState>([
+    { id: sort, desc: direction === "desc" },
+  ])
   const [columnVisibility, setColumnVisibility] =
     React.useState<VisibilityState>({})
+  const [columnFilters, setColumnFilters] =
+    React.useState<ColumnFiltersState>([])
   const [rowSelection, setRowSelection] = React.useState<
     Record<string, boolean>
   >({})
 
-  const table = useReactTable({
-    data: order, // Added orders data
-    columns,
-    onSortingChange: setSorting,
-    onColumnFiltersChange: setColumnFilters,
-    getCoreRowModel: getCoreRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
-    onColumnVisibilityChange: setColumnVisibility,
-    onRowSelectionChange: setRowSelection,
-    state: {
-      sorting,
-      columnFilters,
-      columnVisibility,
-      rowSelection,
+  const replaceParams = React.useCallback(
+    (changes: Record<string, string | null>) => {
+      const params = new URLSearchParams(searchParams.toString())
+      Object.entries(changes).forEach(([key, value]) => {
+        if (value) params.set(key, value)
+        else params.delete(key)
+      })
+      router.replace(`${pathname}?${params.toString()}`, { scroll: false })
     },
+    [pathname, router, searchParams]
+  )
+
+  React.useEffect(() => setSearchValue(query), [query])
+  React.useEffect(() => setStatusValue(status), [status])
+
+  React.useEffect(() => {
+    if (!serverPaginated) return
+    if (searchValue === query && statusValue === status) return
+    const timeout = window.setTimeout(() => {
+      replaceParams({
+        query: searchValue.trim() || null,
+        status: statusValue.trim() || null,
+        page: null,
+      })
+    }, 350)
+    return () => window.clearTimeout(timeout)
+  }, [query, replaceParams, searchValue, serverPaginated, status, statusValue])
+
+  const table = useReactTable<AdminOrderRow | Order>({
+    data: order,
+    columns: columns as never,
+    getCoreRowModel: getCoreRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
+    getPaginationRowModel: getPaginationRowModel(),
+    manualPagination: serverPaginated,
+    manualSorting: serverPaginated,
+    manualFiltering: serverPaginated,
+    pageCount: serverPaginated ? pageInfo.totalPages : undefined,
+    onSortingChange: (updater) => {
+      const next = typeof updater === "function" ? updater(sorting) : updater
+      setSorting(next)
+      const selected = next[0]
+      if (serverPaginated) {
+        replaceParams({
+          sort: selected?.id ?? "createdAt",
+          direction: selected?.desc ? "desc" : "asc",
+          page: null,
+        })
+      }
+    },
+    onColumnVisibilityChange: setColumnVisibility,
+    onColumnFiltersChange: setColumnFilters,
+    onRowSelectionChange: setRowSelection,
+    state: { sorting, columnFilters, columnVisibility, rowSelection },
+    getRowId: (row) => row.id,
   })
 
-  return (
-    <div className="w-full py-4">
-      <div className="grid grid-cols-1 md:grid-cols-2 items-center py-4 gap-x-5 top-0 sticky inset-0 z-10 bg-white">
-        <div className="flex gap-x-2">
-          <Input
-            placeholder="Filter order number..."
-            value={
-              (table.getColumn("orderNumber")?.getFilterValue() as string) ?? ""
-            }
-            onChange={(event) =>
-              table.getColumn("orderNumber")?.setFilterValue(event.target.value)
-            }
-            className="max-w-sm w-full"
-            aria-label="Filter Order number"
-          />
+  const goToPage = (page: number) => {
+    replaceParams({ page: page > 1 ? String(page) : null })
+  }
 
-          <Input
-            placeholder="Filter Status..."
-            value={
-              (table.getColumn("status")?.getFilterValue() as string) ?? ""
-            }
-            onChange={(event) => {
-              table.getColumn("status")?.setFilterValue(event.target.value)
-            }}
-            className="max-w-sm w-full"
-            aria-label="Filter Status"
-          />
+  const firstItem = pageInfo.total
+    ? (pageInfo.page - 1) * pageInfo.pageSize + 1
+    : 0
+  const lastItem = Math.min(
+    pageInfo.page * pageInfo.pageSize,
+    pageInfo.total
+  )
+
+  return (
+    <section className="w-full py-6" aria-labelledby="recent-orders-title">
+      <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+        <div>
+          <h2 id="recent-orders-title" className="text-lg font-semibold">
+            Recent orders
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Showing {firstItem}–{lastItem} of {pageInfo.total}
+          </p>
         </div>
-        <div className="flex w-full justify-between lg:justify-end gap-x-4">
+
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Input
+            placeholder="Order number or customer…"
+            value={searchValue}
+            onChange={(event) => {
+              setSearchValue(event.target.value)
+              if (!serverPaginated) {
+                table
+                  .getColumn("orderNumber")
+                  ?.setFilterValue(event.target.value)
+              }
+            }}
+            className="w-full sm:w-64"
+            aria-label="Search orders"
+          />
+          <Input
+            placeholder="Status…"
+            value={statusValue}
+            onChange={(event) => {
+              setStatusValue(event.target.value)
+              if (!serverPaginated) {
+                table.getColumn("status")?.setFilterValue(event.target.value)
+              }
+            }}
+            className="w-full sm:w-40"
+            aria-label="Filter by status"
+          />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button
-                variant="outline"
-                className="lg:inline-flex items-center hidden "
-              >
+              <Button variant="outline">
                 Columns <ChevronDown className="ml-2 h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>
@@ -120,7 +204,7 @@ const OrdersDataTable = ({ order, loading }: OrdersProps) => {
                     className="capitalize"
                     checked={column.getIsVisible()}
                     onCheckedChange={(value) =>
-                      column.toggleVisibility(!!value)
+                      column.toggleVisibility(Boolean(value))
                     }
                   >
                     {column.id}
@@ -128,12 +212,11 @@ const OrdersDataTable = ({ order, loading }: OrdersProps) => {
                 ))}
             </DropdownMenuContent>
           </DropdownMenu>
-          {/* <Export action={handleExport} /> */}
           <ExportDialog />
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-md border">
+      <div className="overflow-x-auto rounded-md border">
         <Table>
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
@@ -166,21 +249,15 @@ const OrdersDataTable = ({ order, loading }: OrdersProps) => {
                 >
                   {row.getVisibleCells().map((cell) => (
                     <TableCell key={cell.id}>
-                      {flexRender(
-                        cell.column.columnDef.cell,
-                        cell.getContext()
-                      )}
+                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
                     </TableCell>
                   ))}
                 </TableRow>
               ))
             ) : (
               <TableRow>
-                <TableCell
-                  colSpan={columns.length}
-                  className="h-24 text-center"
-                >
-                  No results.
+                <TableCell colSpan={columns.length} className="h-24 text-center">
+                  No matching orders.
                 </TableCell>
               </TableRow>
             )}
@@ -188,32 +265,55 @@ const OrdersDataTable = ({ order, loading }: OrdersProps) => {
         </Table>
       </div>
 
-      <div className="flex items-center justify-between py-4">
+      <div className="flex flex-col items-center justify-between gap-3 py-4 sm:flex-row">
         <div className="text-sm text-muted-foreground">
-          {table.getFilteredSelectedRowModel().rows.length} of{" "}
-          {table.getFilteredRowModel().rows.length} row(s) selected.
+          {table.getSelectedRowModel().rows.length} row(s) selected on this page.
         </div>
-        <div className="flex space-x-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => table.previousPage()}
-            disabled={!table.getCanPreviousPage()}
-          >
-            Previous
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => table.nextPage()}
-            disabled={!table.getCanNextPage()}
-          >
-            Next
-          </Button>
+        <div className="flex items-center gap-2">
+          {serverPaginated ? (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => goToPage(pageInfo.page - 1)}
+                disabled={pageInfo.page <= 1}
+              >
+                Previous
+              </Button>
+              <span className="text-sm text-muted-foreground">
+                Page {pageInfo.page} of {pageInfo.totalPages}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => goToPage(pageInfo.page + 1)}
+                disabled={pageInfo.page >= pageInfo.totalPages}
+              >
+                Next
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => table.previousPage()}
+                disabled={!table.getCanPreviousPage()}
+              >
+                Previous
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => table.nextPage()}
+                disabled={!table.getCanNextPage()}
+              >
+                Next
+              </Button>
+            </>
+          )}
         </div>
       </div>
-    </div>
+    </section>
   )
 }
-
-export default OrdersDataTable

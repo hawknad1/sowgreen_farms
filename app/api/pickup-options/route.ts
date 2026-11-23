@@ -1,5 +1,6 @@
 import prisma from "@/lib/prismadb"
 import { NextRequest, NextResponse } from "next/server"
+import { requireRole } from "@/lib/api/authz"
 
 // Handle CORS manually
 async function handleCors(req: Request, res: NextResponse) {
@@ -16,7 +17,7 @@ async function handleCors(req: Request, res: NextResponse) {
   }
 }
 
-export async function OPTIONS(req: Request, res: NextResponse) {
+export async function OPTIONS(req: Request) {
   const response = NextResponse.json({}, { status: 200 })
   await handleCors(req, response)
   return response
@@ -134,8 +135,14 @@ export async function OPTIONS(req: Request, res: NextResponse) {
 
 export async function GET(req: NextRequest) {
   try {
-    const pickupOptions = await prisma.pickupOptions.findMany()
-    return NextResponse.json(pickupOptions, { status: 200 })
+    const pickupOptions = await prisma.pickupOptions.findMany({
+      select: { id: true, location: true },
+      orderBy: { location: "asc" },
+    })
+    return NextResponse.json(pickupOptions, {
+      status: 200,
+      headers: { "Cache-Control": "public, max-age=30, stale-while-revalidate=300" },
+    })
   } catch (error) {
     console.error("Error fetching pickup locations:", error)
     return NextResponse.json(
@@ -187,6 +194,9 @@ export async function GET(req: NextRequest) {
 // }
 
 export async function PUT(req: Request) {
+  const roleResult = await requireRole(["admin", "supervisor"])
+  if (!roleResult.ok) return roleResult.response
+
   console.log("PUT request received")
   const response = NextResponse.json({}, { status: 200 })
   await handleCors(req, response)

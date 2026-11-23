@@ -1,9 +1,13 @@
 import prisma from "@/lib/prismadb"
 import { CheckoutSchema } from "@/schemas"
 import { NextResponse } from "next/server"
+import { requireRole, requireUser } from "@/lib/api/authz"
 
 export async function GET(req: Request) {
   try {
+    const roleResult = await requireRole(["admin", "supervisor"])
+    if (!roleResult.ok) return roleResult.response
+
     const address = await prisma.shippingAddress.findMany({
       include: {
         orders: true,
@@ -20,6 +24,9 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    const userResult = await requireUser()
+    if (!userResult.ok) return userResult.response
+
     const {
       name,
       address,
@@ -46,9 +53,18 @@ export async function POST(req: Request) {
 
     if (!validation.success) {
       return new NextResponse(
-        JSON.stringify({ errors: validation.error.errors }),
+        JSON.stringify({ errors: validation.error.issues }),
         { status: 400 }
       )
+    }
+
+    const actor = await prisma.user.findUnique({
+      where: { email: userResult.email },
+      select: { role: true },
+    })
+    const privileged = actor?.role === "admin" || actor?.role === "supervisor"
+    if (!privileged && email !== userResult.email) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     }
 
     const customerAddress = await prisma.shippingAddress.create({

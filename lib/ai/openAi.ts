@@ -55,10 +55,11 @@
 
 import OpenAI from "openai"
 
-// Instantiate the OpenAI client with the API key from environment variables
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-})
+function getOpenAI(): OpenAI | null {
+  const key = process.env.OPENAI_API_KEY
+  if (!key) return null
+  return new OpenAI({ apiKey: key })
+}
 
 export async function generateDescriptionForProduct(
   productName: string
@@ -66,8 +67,13 @@ export async function generateDescriptionForProduct(
   if (!productName) {
     return "A high-quality product." // Fallback description
   }
+
+  const openai = getOpenAI()
+  if (!openai) {
+    return `Enjoy the fresh and delicious taste of ${productName}.`
+  }
+
   try {
-    // Create a chat completion request
     const completion = await openai.chat.completions.create({
       model: "gpt-3.5-turbo", // A fast and cost-effective model for this task
       messages: [

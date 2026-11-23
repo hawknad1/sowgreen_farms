@@ -1,29 +1,48 @@
 import axios from "axios"
-import { NextRequest, NextResponse } from "next/server"
+import { requireRole } from "@/lib/api/authz"
+import { parseJsonWithSchema } from "@/lib/api/validation"
+import { NextResponse } from "next/server"
+import { z } from "zod"
 
-export async function POST(req: NextRequest) {
+const chargeBodySchema = z.object({
+  amount: z.number().int().positive("amount must be a positive integer"),
+  email: z.string().email("Invalid email"),
+  currency: z.string().min(3).max(3).default("GHS"),
+  mobile_money: z.object({
+    phone: z.string().min(7, "phone is required"),
+    provider: z.enum(["mtn", "airtel", "vod"]),
+  }),
+})
+
+export async function POST(req: Request) {
   try {
-    const body = await req.json()
+    const roleResult = await requireRole(["admin", "supervisor"])
+    if (!roleResult.ok) return roleResult.response
 
-    // const body = {
-    //   amount: 100,
-    //   email: "customer@email.com",
-    //   currency: "GHS",
-    //   mobile_money: {
-    //     phone: "0551234987",
-    //     provider: "mtn",
-    //   },
-    // }
+    const parsed = await parseJsonWithSchema(req, chargeBodySchema)
+    if (!parsed.ok) return parsed.response
+    const body = parsed.data
+
+    if (!process.env.SECRET_KEY) {
+      return NextResponse.json(
+        { error: "Payment gateway is not configured" },
+        { status: 503 }
+      )
+    }
 
     const response = await axios.post("https://api.paystack.co/charge", body, {
       headers: {
-        Authorization: `Bearer ${process.env.SECRET_KEY}`, // Replace SECRET_KEY with your actual key
+        Authorization: `Bearer ${process.env.SECRET_KEY}`,
         "Content-Type": "application/json",
       },
     })
 
     return NextResponse.json(response.data, { status: response.status })
   } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    const status = Number(error?.response?.status) || 500
+    return NextResponse.json(
+      { error: error?.response?.data?.message ?? error.message },
+      { status }
+    )
   }
 }

@@ -88,8 +88,10 @@ const BasketOrderSummery = () => {
   const { cartTotal } = useCartStore()
   const { user } = useUserStore()
   const balance = user?.user?.balance
+  const accountBalance =
+    typeof balance === "number" && Number.isFinite(balance) ? balance : 0
   const total = cartTotal + deliveryFee
-  const { updatedOrderTotal } = deductBalance(balance, total)
+  const { updatedOrderTotal } = deductBalance(accountBalance, total)
 
   return (
     <div className="space-y-4">
@@ -111,18 +113,22 @@ const BasketOrderSummery = () => {
           </span>
         </div>
 
-        <div
-          className={`flex justify-between p-2 rounded-md ${
-            balance < 0
-              ? "bg-red-50 text-red-600"
-              : "bg-green-50 text-green-600"
-          }`}
-        >
-          <span>{balance < 0 ? "Balance Due" : "Credit Balance"}</span>
-          <span className="font-medium">
-            {formatCurrency(Math.abs(balance), "GHS")}
-          </span>
-        </div>
+        {accountBalance !== 0 && (
+          <div
+            className={`flex justify-between rounded-md p-2 ${
+              accountBalance < 0
+                ? "bg-red-50 text-red-600"
+                : "bg-green-50 text-green-600"
+            }`}
+          >
+            <span>
+              {accountBalance < 0 ? "Balance Due" : "Credit Balance"}
+            </span>
+            <span className="font-medium">
+              {formatCurrency(Math.abs(accountBalance), "GHS")}
+            </span>
+          </div>
+        )}
 
         <Separator className="bg-gray-200" />
 

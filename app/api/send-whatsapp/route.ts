@@ -1,9 +1,12 @@
 // app/api/send-whatsapp/route.js
 
+import { requireRole } from "@/lib/api/authz"
+import { parseJsonWithSchema } from "@/lib/api/validation"
 import { sowgreenWorkers } from "@/constants"
 import { formatCurrency } from "@/lib/utils"
 import { NextResponse } from "next/server"
 import twilio from "twilio"
+import { z } from "zod"
 
 const accountSid = process.env.TWILIO_ACCOUNT_SID!
 const authToken = process.env.TWILIO_AUTH_TOKEN!
@@ -207,6 +210,43 @@ interface Order {
     customerPhone: string
   }
 }
+
+const orderSchema = z.object({
+  shippingAddress: z.object({
+    name: z.string().min(1),
+    deliveryMethod: z.string().optional(),
+    address: z.string().min(1),
+    city: z.string().min(1),
+    region: z.string().min(1),
+    phone: z.string().min(7),
+  }),
+  orderNumber: z.string().min(1),
+  deliveryDate: z.string().min(1),
+  products: z
+    .array(
+      z.object({
+        product: z.object({ title: z.string().min(1) }).optional(),
+        quantity: z.number().int().positive(),
+        weight: z.number().optional(),
+        unit: z.string().optional(),
+        quantityTotal: z.union([z.number(), z.string()]),
+        available: z.boolean().optional(),
+      }),
+    )
+    .min(1),
+  deliveryFee: z.number().optional(),
+  total: z.number(),
+  updatedOrderTotal: z.number(),
+  creditAppliedTotal: z.number().optional().default(0),
+  userWhatsappOptIn: z.object({
+    customerPhone: z.string().min(7),
+  }),
+})
+
+const sendWhatsappSchema = z.union([
+  orderSchema,
+  z.object({ order: orderSchema }),
+])
 // export async function POST(req: Request) {
 //   const order: Order = await req.json()
 
@@ -275,7 +315,19 @@ interface Order {
 // }
 
 export async function POST(req: Request) {
-  const order: Order = await req.json()
+  const roleResult = await requireRole(["admin", "supervisor"])
+  if (!roleResult.ok) return roleResult.response
+
+  if (!whatsappNumber || !contentSid || !accountSid || !authToken) {
+    return NextResponse.json(
+      { success: false, error: "WhatsApp service is not configured" },
+      { status: 503 },
+    )
+  }
+
+  const parsed = await parseJsonWithSchema(req, sendWhatsappSchema)
+  if (!parsed.ok) return parsed.response
+  const order = ("order" in parsed.data ? parsed.data.order : parsed.data) as Order
 
   const shipping = order.shippingAddress
   const customerName = shipping.name

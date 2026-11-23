@@ -1,16 +1,17 @@
 "use client"
 import AdminProductDetailCard from "@/components/admin/AdminProductDetailCard"
 import { Product } from "@/types"
-import React, { useEffect, useState } from "react"
+import React, { use, useEffect, useState } from "react"
 
-const AdminProductDetail = ({ params }: { params: { slug: string } }) => {
+const AdminProductDetail = ({ params }: { params: Promise<{ slug: string }> }) => {
+  const { slug } = use(params)
   const [product, setProduct] = useState<Product | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     async function getProductDetail() {
       try {
-        const res = await fetch(`/api/products/${params.slug}`, {
+        const res = await fetch(`/api/products/${slug}`, {
           method: "GET",
           cache: "no-store",
         })
@@ -25,7 +26,7 @@ const AdminProductDetail = ({ params }: { params: { slug: string } }) => {
       }
     }
     getProductDetail()
-  }, [params.slug])
+  }, [slug])
 
   //   if (loading) return <LoadProductDetail />
 

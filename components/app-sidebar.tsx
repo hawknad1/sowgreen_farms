@@ -17,7 +17,7 @@ import { sidebarLinks } from "@/constants"
 import { useRouter } from "next/navigation"
 import { NavUser } from "./nav-user"
 import { useSession } from "next-auth/react"
-import { LifeBuoy, Send } from "lucide-react"
+import { Send } from "lucide-react"
 
 // export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 //   const router = useRouter()
@@ -93,15 +93,6 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       icon: Send,
     },
   ]
-
-  // Add Support tab only for supervisors
-  if (user?.role === "supervisor") {
-    navSecondaryItems.unshift({
-      title: "Support",
-      url: "/admin/supervisor",
-      icon: LifeBuoy,
-    })
-  }
 
   return (
     <Sidebar variant="inset" {...props}>

@@ -1,7 +1,6 @@
 import { Product } from "@/types"
 import prisma from "./prismadb"
-
-const taxRate = 0
+import { revalidateTag, unstable_cache } from "next/cache"
 
 // const taxRate = 0.12
 
@@ -30,40 +29,45 @@ const taxRate = 0
 
 // services/taxService.ts
 export class TaxService {
-  private static currentTaxRate: number | null = null
-  private static lastFetch: number = 0
-  private static CACHE_DURATION = 5 * 60 * 1000 // 5 minutes
-
-  static async getCurrentTaxRate(): Promise<number> {
-    // Cache to avoid DB calls on every request
-    const now = Date.now()
-    if (this.currentTaxRate && now - this.lastFetch < this.CACHE_DURATION) {
-      return this.currentTaxRate
-    }
-
-    try {
+  private static getCachedTaxState = unstable_cache(
+    async () => {
       const taxRate = await prisma.taxRate.findFirst({
         where: { isActive: true },
-        orderBy: { createdAt: "desc" },
+        orderBy: { updatedAt: "desc" },
+        select: { id: true, rate: true, updatedAt: true },
       })
 
-      if (!taxRate) {
-        // Fallback to default rate
-        return 0.0
-      }
+      return taxRate
+        ? {
+            id: taxRate.id,
+            rate: taxRate.rate,
+            updatedAt: taxRate.updatedAt.toISOString(),
+          }
+        : { id: null, rate: 0, updatedAt: null }
+    },
+    ["active-tax-rate"],
+    { revalidate: 60 * 60, tags: ["tax-rate"] }
+  )
 
-      this.currentTaxRate = taxRate.rate
-      this.lastFetch = now
-      return taxRate.rate
-    } catch (error) {
-      console.error("Failed to fetch tax rate:", error)
-      return 0.12 // Fallback rate
-    }
+  static roundCurrency(value: number) {
+    return Math.round((value + Number.EPSILON) * 100) / 100
+  }
+
+  static calculatePriceWithRate(price: number, rate: number) {
+    return this.roundCurrency(price * (1 + rate))
+  }
+
+  static async getCurrentTaxState() {
+    return this.getCachedTaxState()
+  }
+
+  static async getCurrentTaxRate(): Promise<number> {
+    return (await this.getCurrentTaxState()).rate
   }
 
   static async calculatePriceWithTax(price: number): Promise<number> {
     const taxRate = await this.getCurrentTaxRate()
-    return price + price * taxRate
+    return this.calculatePriceWithRate(price, taxRate)
   }
 
   static async applyTaxToProduct(productData: Product): Promise<Product> {
@@ -71,27 +75,48 @@ export class TaxService {
 
     return {
       ...productData,
+      originalPrice: productData.price,
+      price:
+        typeof productData.price === "number"
+          ? this.calculatePriceWithRate(productData.price, taxRate)
+          : productData.price,
       variants:
         productData.variants?.map((variant) => ({
           ...variant,
           originalPrice: variant.price,
-          price: variant.price + variant.price * taxRate,
+          originalDiscountedPrice: variant.discountedPrice,
+          price: this.calculatePriceWithRate(variant.price, taxRate),
           discountedPrice: variant.discountedPrice
-            ? variant.discountedPrice + variant.discountedPrice * taxRate
+            ? this.calculatePriceWithRate(variant.discountedPrice, taxRate)
             : null,
         })) || [],
     }
   }
 
   static async applyTaxToProducts(products: Product[]): Promise<Product[]> {
-    return Promise.all(
-      products.map((product) => this.applyTaxToProduct(product))
-    )
+    const taxRate = await this.getCurrentTaxRate()
+    return products.map((product) => ({
+      ...product,
+      originalPrice: product.price,
+      price:
+        typeof product.price === "number"
+          ? this.calculatePriceWithRate(product.price, taxRate)
+          : product.price,
+      variants:
+        product.variants?.map((variant) => ({
+          ...variant,
+          originalPrice: variant.price,
+          originalDiscountedPrice: variant.discountedPrice,
+          price: this.calculatePriceWithRate(variant.price, taxRate),
+          discountedPrice: variant.discountedPrice
+            ? this.calculatePriceWithRate(variant.discountedPrice, taxRate)
+            : null,
+        })) || [],
+    }))
   }
 
   // Invalidate cache when tax rate changes
   static invalidateCache() {
-    this.currentTaxRate = null
-    this.lastFetch = 0
+    revalidateTag("tax-rate", { expire: 0 })
   }
 }

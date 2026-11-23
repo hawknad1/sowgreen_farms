@@ -1,27 +1,24 @@
-import React from "react"
-import { deductBalance } from "@/lib/actions/deductBalance"
-import { TableCell } from "@/components/ui/table"
-import { useUserStore } from "@/store"
 import PaystackPayNow from "./[orderNumber]/PaystackPayNow"
-import { Order } from "@/types"
+import type { OrderHistoryItem } from "@/types/order-history"
 
 interface PaymentActionCellProps {
-  order: Order
+  order: OrderHistoryItem
+  publicKey: string
 }
 
-const PaymentActionCell = ({ order }: PaymentActionCellProps) => {
-  const { user } = useUserStore()
-  const { updatedBalance } = deductBalance(
-    user?.user?.balance,
-    order?.total + order?.deliveryFee
-  )
-
+const PaymentActionCell = ({ order, publicKey }: PaymentActionCellProps) => {
   return (
-    <TableCell align="center" onClick={(e) => e.stopPropagation()}>
+    <div className="flex justify-center">
       {order?.paymentMode === "cash" &&
       order?.paymentAction === "pending" &&
-      order?.status === "confirmed" ? (
-        <PaystackPayNow order={order} updatedBalance={updatedBalance} />
+      order?.status === "confirmed" &&
+      order.updatedOrderTotal > 0 ? (
+        <PaystackPayNow order={order} publicKey={publicKey} />
+      ) : order?.paymentAction === "pending" &&
+        order.updatedOrderTotal <= 0 ? (
+        <p className="rounded-full bg-blue-500/15 px-3 py-0.5 text-sm font-medium text-blue-700">
+          Credit applied
+        </p>
       ) : order?.paymentAction === "paid" ? (
         <p className="bg-emerald-500/15 text-emerald-500 rounded-full px-4 py-0.5 w-20 font-medium tracking-wide">
           Paid
@@ -31,7 +28,7 @@ const PaymentActionCell = ({ order }: PaymentActionCellProps) => {
           Pending
         </p>
       )}
-    </TableCell>
+    </div>
   )
 }
 

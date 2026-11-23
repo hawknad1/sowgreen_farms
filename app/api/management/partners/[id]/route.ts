@@ -1,10 +1,8 @@
 import prisma from "@/lib/prismadb"
 import { NextResponse } from "next/server"
 
-export async function PUT(
-  req: Request,
-  { params }: { params: { id: string } }
-) {
+export async function PUT(req: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params
   const id = params.id
   try {
     const { brand, owner, phone } = await req.json()
@@ -31,10 +29,8 @@ export async function PUT(
   }
 }
 
-export async function DELETE(
-  req: Request,
-  { params }: { params: { id: string } }
-) {
+export async function DELETE(req: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params
   const { id } = params
   try {
     const deletePartner = await prisma.partner.delete({

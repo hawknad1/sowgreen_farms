@@ -789,6 +789,8 @@ interface OrderDataState {
     whatsappOptIn: boolean
     deliveryDate: string
     balanceDeducted: number
+    deliveryFee: number
+    remainingAmount: number
     updatedOrderTotal: number
     updatedBalance: number
     referenceNumber: string
@@ -796,6 +798,7 @@ interface OrderDataState {
     subtotal: number
     creditAppliedTotal?: number
     creditAppliedDeliveryFee?: number
+    createdAt?: string
   } | null
   setOrdersData: (data: any) => void
 }
@@ -843,6 +846,7 @@ type CartState = {
   cartProducts: Record<string, Product>
   setCartProducts: (products: Record<string, Product>) => void
   updateCartTotals: () => void
+  refreshCartPrices: (taxRate: number) => void
 }
 
 type DispatchRidersStore = {
@@ -960,7 +964,7 @@ export const useCheckoutStore = create<CheckoutStore>()(
     }),
     {
       name: "checkout-store",
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => window.localStorage),
     }
   )
 )
@@ -1027,6 +1031,48 @@ export const useCartStore = create<CartState>()(
         const cartItemCount = cart.reduce((acc, item) => acc + item.quantity, 0)
         set({ cartTotal, cartItemCount })
       },
+      refreshCartPrices: (taxRate) => {
+        const applyRate = (price: number) =>
+          Math.round((price * (1 + taxRate) + Number.EPSILON) * 100) / 100
+
+        set((state) => ({
+          cart: state.cart.map((item) => {
+            const selectedVariant = item.product.variants?.find(
+              (variant) => variant.id === item.variantId
+            )
+            const selectedBasePrice =
+              selectedVariant?.originalDiscountedPrice ??
+              selectedVariant?.originalPrice ??
+              item.product.originalPrice
+
+            if (typeof selectedBasePrice !== "number") return item
+
+            return {
+              ...item,
+              price: applyRate(selectedBasePrice),
+              product: {
+                ...item.product,
+                price:
+                  typeof item.product.originalPrice === "number"
+                    ? applyRate(item.product.originalPrice)
+                    : item.product.price,
+                variants: (item.product.variants ?? []).map((variant) => ({
+                  ...variant,
+                  price:
+                    typeof variant.originalPrice === "number"
+                      ? applyRate(variant.originalPrice)
+                      : variant.price,
+                  discountedPrice:
+                    typeof variant.originalDiscountedPrice === "number"
+                      ? applyRate(variant.originalDiscountedPrice)
+                      : variant.discountedPrice,
+                })),
+              },
+            }
+          }),
+        }))
+        get().updateCartTotals()
+      },
     }),
     {
       name: "cart-storage",
@@ -1066,7 +1112,7 @@ export const useOrderDataStore = create(
     }),
     {
       name: "orders-storage",
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => window.localStorage),
     }
   )
 )
@@ -1352,7 +1398,7 @@ export const useWishlistStore = create<WishlistStore>()(
     }),
     {
       name: "wishlist-storage",
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => window.localStorage),
       partialize: (state) => ({
         wishlist: state.wishlist,
       }),

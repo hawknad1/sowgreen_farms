@@ -1,100 +1,57 @@
-"use client"
-import React, { useEffect } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { DollarSign, Users, Carrot } from "lucide-react"
-import {
-  useCustomerStore,
-  useOrderDashboardStore,
-  useProductStore,
-} from "@/store"
-import { Order, Product, ShippingAddress } from "@/types"
 import { formatCurrency } from "@/lib/utils"
+import type { DashboardSummary } from "@/types/admin-dashboard"
+import { Carrot, CircleDollarSign, ReceiptText, Users } from "lucide-react"
 
-interface OrdersProps {
-  loading: boolean
-  orders: Order[]
-  products: Product[]
-  customers: ShippingAddress[]
-}
-
-export const Cards = ({
-  orders,
-  loading,
-  products,
-  customers,
-}: OrdersProps) => {
-  const { order, error, totalRevenue, fetchOrders } = useOrderDashboardStore()
-
-  useEffect(() => {
-    fetchOrders()
-  }, [fetchOrders])
+export function Cards({ summary }: { summary: DashboardSummary }) {
+  const cards = [
+    {
+      title: "Total Revenue",
+      value: formatCurrency(summary.totalRevenue, "GHS"),
+      description: `Across ${summary.paidTransactions} paid ${
+        summary.paidTransactions === 1 ? "order" : "orders"
+      }`,
+      icon: CircleDollarSign,
+    },
+    {
+      title: "Total Customers",
+      value: summary.totalCustomers.toLocaleString(),
+      description: "Unique customer email addresses",
+      icon: Users,
+    },
+    {
+      title: "Total Transactions",
+      value: summary.totalTransactions.toLocaleString(),
+      description: "All recorded orders",
+      icon: ReceiptText,
+    },
+    {
+      title: "Total Products",
+      value: summary.totalProducts.toLocaleString(),
+      description: "Products in the catalogue",
+      icon: Carrot,
+    },
+  ]
 
   return (
-    <div className="grid gap-4 lg:gap-3 md:grid-cols-2 md:gap-8 lg:grid-cols-4">
-      <Card x-chunk="dashboard-01-chunk-0">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-sm font-medium">Total Revenue</CardTitle>
-          <DollarSign className="h-4 w-4 text-muted-foreground" />
-        </CardHeader>
-        <CardContent>
-          <div className="text-2xl font-bold">
-            {formatCurrency(totalRevenue, "GHS")}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            <span className="text-green-500 font-semibold"> +20.1% </span>from
-            last month
-          </p>
-        </CardContent>
-      </Card>
-
-      <Card x-chunk="dashboard-01-chunk-0">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-sm font-medium">Total Customers</CardTitle>
-          <Users className="h-4 w-4 text-muted-foreground" />
-        </CardHeader>
-        <CardContent>
-          {/* Ensure customerDetails is not null or undefined */}
-          <div className="text-2xl font-bold">
-            {customers ? customers.length : 0}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            <span className="text-green-500 font-semibold"> +20.1% </span>from
-            last month
-          </p>
-        </CardContent>
-      </Card>
-
-      <Card x-chunk="dashboard-01-chunk-0">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-sm font-medium">
-            Total Transactions
-          </CardTitle>
-          <DollarSign className="h-4 w-4 text-muted-foreground" />
-        </CardHeader>
-        <CardContent>
-          <div className="text-2xl font-bold">803</div>
-          <p className="text-xs text-muted-foreground">
-            <span className="text-red-500 font-semibold"> -20.1% </span>from
-            last month
-          </p>
-        </CardContent>
-      </Card>
-
-      <Card x-chunk="dashboard-01-chunk-0">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <CardTitle className="text-sm font-medium">Total Products</CardTitle>
-          <Carrot className="h-4 w-4 text-muted-foreground" />
-        </CardHeader>
-        <CardContent>
-          <div className="text-2xl font-bold">
-            {products ? products?.length : 0}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            <span className="text-green-500 font-semibold"> +20.1% </span>from
-            last month
-          </p>
-        </CardContent>
-      </Card>
+    <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+      {cards.map((card) => {
+        const Icon = card.icon
+        return (
+          <Card key={card.title}>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">{card.title}</CardTitle>
+              <Icon className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">{card.value}</div>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {card.description}
+              </p>
+            </CardContent>
+          </Card>
+        )
+      })}
     </div>
   )
 }

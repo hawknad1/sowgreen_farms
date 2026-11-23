@@ -22,8 +22,11 @@
 //   return NextResponse.json({ message: "Success" })
 // }
 
+import { parseJsonWithSchema } from "@/lib/api/validation"
+import { requireRole } from "@/lib/api/authz"
 import cloudinary from "cloudinary"
 import { NextResponse } from "next/server"
+import { z } from "zod"
 
 cloudinary.v2.config({
   cloud_name: process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME,
@@ -42,20 +45,25 @@ const removeImage = async (publicId: string) => {
   }
 }
 
+const bodySchema = z
+  .object({
+    publicId: z.string().min(1).optional(),
+    publicIds: z.array(z.string().min(1)).optional(),
+  })
+  .refine((v) => Boolean(v.publicId || (v.publicIds && v.publicIds.length > 0)), {
+    message: "publicId or publicIds is required",
+  })
+
 export async function POST(req: Request) {
   try {
-    const { publicIds } = await req.json()
+    const roleResult = await requireRole(["admin", "supervisor"])
+    if (!roleResult.ok) return roleResult.response
 
-    // Validate input
-    if (!Array.isArray(publicIds) || publicIds.length === 0) {
-      return NextResponse.json(
-        { message: "publicIds must be a non-empty array" },
-        { status: 400 }
-      )
-    }
+    const parsed = await parseJsonWithSchema(req, bodySchema)
+    if (!parsed.ok) return parsed.response
+    const publicIds = parsed.data.publicIds ?? (parsed.data.publicId ? [parsed.data.publicId] : [])
 
-    // Remove all images and collect results
-    const results = await Promise.all(publicIds.map((id) => removeImage(id)))
+    const results = await Promise.all(publicIds.map((id: string) => removeImage(id)))
 
     return NextResponse.json({
       message: "Image removal process completed",

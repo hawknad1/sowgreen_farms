@@ -8,7 +8,7 @@ export const POST = async (req: Request) => {
     const { name, email, password } = await req.json()
     const validation = RegisterSchema.safeParse({ name, email, password })
     if (!validation.success) {
-      return NextResponse.json(validation.error.errors, { status: 400 })
+      return NextResponse.json(validation.error.issues, { status: 400 })
     }
 
     const existingUser = await prisma.user.findUnique({

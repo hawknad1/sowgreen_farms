@@ -2,6 +2,7 @@ import { formatProductLine } from "@/lib/formatters"
 import { cache } from "@/lib/twilio/cache"
 import { NextRequest, NextResponse } from "next/server"
 import twilio from "twilio"
+import { requireRole } from "@/lib/api/authz"
 
 const accountSid = process.env.TWILIO_ACCOUNT_SID!
 const authToken = process.env.TWILIO_AUTH_TOKEN!
@@ -13,6 +14,9 @@ const client = twilio(accountSid, authToken)
 
 export async function POST(req: NextRequest) {
   try {
+    const roleResult = await requireRole(["admin", "supervisor"])
+    if (!roleResult.ok) return roleResult.response
+
     const { customerNumber, message } = await req.json()
     const products = cache.getOrder(customerNumber)
 

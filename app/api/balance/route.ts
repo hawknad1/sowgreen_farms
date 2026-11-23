@@ -1,16 +1,43 @@
+import { requireRole } from "@/lib/api/authz"
+import { parseJsonWithSchema } from "@/lib/api/validation"
 import prisma from "@/lib/prismadb"
 import { NextResponse } from "next/server"
+import { z } from "zod"
+
+const identifierFields = {
+  email: z.string().email().optional(),
+  phone: z.string().min(7).optional(),
+}
+
+const postSchema = z
+  .object({
+    ...identifierFields,
+    amount: z.number().positive("amount must be greater than 0"),
+  })
+  .refine((value) => Boolean(value.email || value.phone), {
+    message: "email or phone is required",
+  })
+
+const putSchema = z
+  .object({
+    ...identifierFields,
+    updatedBalance: z.number().min(0, "updatedBalance must be non-negative"),
+  })
+  .refine((value) => Boolean(value.email || value.phone), {
+    message: "email or phone is required",
+  })
 
 export async function POST(req: Request) {
   try {
-    const { email, phone, amount } = await req.json()
+    const roleResult = await requireRole(["admin", "supervisor"])
+    if (!roleResult.ok) return roleResult.response
 
-    // Validate input
-    if ((!email && !phone) || typeof amount !== "number" || amount <= 0) {
-      return NextResponse.json({ message: "Invalid input" }, { status: 400 })
+    const parsed = await parseJsonWithSchema(req, postSchema)
+    if (!parsed.ok) {
+      return parsed.response
     }
+    const { email, phone, amount } = parsed.data
 
-    // Find the user by email or phone
     const user = await prisma.user.findFirst({
       where: {
         OR: [{ email: email ?? undefined }, { phone: phone ?? undefined }],
@@ -21,7 +48,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ message: "User not found" }, { status: 404 })
     }
 
-    // Update the user's balance
     const updatedUser = await prisma.user.update({
       where: { id: user.id },
       data: {
@@ -31,7 +57,6 @@ export async function POST(req: Request) {
       },
     })
 
-    // Respond with success message and updated user data
     return NextResponse.json(
       { message: "Balance updated successfully", user: updatedUser },
       { status: 200 }
@@ -87,13 +112,15 @@ export async function POST(req: Request) {
 
 export async function PUT(req: Request) {
   try {
-    const { updatedBalance, email, phone } = await req.json()
+    const roleResult = await requireRole(["admin", "supervisor"])
+    if (!roleResult.ok) return roleResult.response
 
-    if ((!email && !phone) || typeof updatedBalance !== "number") {
-      return NextResponse.json({ message: "Invalid input" }, { status: 400 })
+    const parsed = await parseJsonWithSchema(req, putSchema)
+    if (!parsed.ok) {
+      return parsed.response
     }
+    const { updatedBalance, email, phone } = parsed.data
 
-    // Find the user by email or phone
     const user = await prisma.user.findFirst({
       where: {
         OR: [{ email: email ?? undefined }, { phone: phone ?? undefined }],
@@ -104,7 +131,6 @@ export async function PUT(req: Request) {
       return NextResponse.json({ message: "User not found" }, { status: 404 })
     }
 
-    // Update the user's balance
     const updatedUser = await prisma.user.update({
       where: { id: user.id },
       data: {

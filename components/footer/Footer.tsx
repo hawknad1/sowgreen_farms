@@ -4,13 +4,12 @@ import {
   Mail,
   Phone,
   MapPin,
-  LinkedinIcon,
   CheckCircle,
   Lock,
   ShieldCheck,
 } from "lucide-react"
 import { companyLinks, paymentLinks, quickLinks } from "@/constants"
-import { FaFacebook } from "react-icons/fa"
+import { FaFacebook, FaLinkedin } from "react-icons/fa"
 import { InstagramLogoIcon, TwitterLogoIcon } from "@radix-ui/react-icons"
 
 export default function Footer() {
@@ -176,5 +175,5 @@ const socialLinks = [
   { name: "Facebook", href: "#", icon: FaFacebook },
   { name: "Twitter", href: "#", icon: TwitterLogoIcon },
   { name: "Instagram", href: "#", icon: InstagramLogoIcon },
-  { name: "LinkedIn", href: "#", icon: LinkedinIcon },
+  { name: "LinkedIn", href: "#", icon: FaLinkedin },
 ]

@@ -482,13 +482,11 @@ import {
 } from "@/lib/actions/whatsAppMessages/generateOrderConfirmationMessage"
 import prisma from "@/lib/prismadb"
 import { Order } from "@/types"
+import twilioClient from "@/lib/twilio/twilio"
 import { NextRequest, NextResponse } from "next/server"
-import { Twilio } from "twilio"
+import twilio from "twilio"
 
-const accountSid = process.env.TWILIO_ACCOUNT_SID!
-const authToken = process.env.TWILIO_AUTH_TOKEN!
 const whatsappNumber = process.env.TWILIO_WHATSAPP_SENDER
-const twilioClient = new Twilio(accountSid, authToken)
 
 const PRODUCTS_PER_MESSAGE = 30
 
@@ -534,6 +532,43 @@ async function getFullOrderDetails(orderId: string): Promise<Order | null> {
 export async function POST(req: NextRequest) {
   try {
     const formData = await req.formData()
+
+    // Never call validateRequest without a real auth token (same 403 as bad signature).
+    const twilioAuth = process.env.TWILIO_AUTH_TOKEN?.trim()
+    if (!twilioAuth) {
+      return NextResponse.json(
+        { success: false, error: "Invalid Twilio signature" },
+        { status: 403 }
+      )
+    }
+
+    const signatureParams: Record<string, string> = {}
+    formData.forEach((value, key) => {
+      if (typeof value === "string") signatureParams[key] = value
+    })
+
+    const twilioSignature = req.headers.get("x-twilio-signature")?.trim()
+    if (!twilioSignature) {
+      return NextResponse.json(
+        { success: false, error: "Invalid Twilio signature" },
+        { status: 403 }
+      )
+    }
+
+    const signatureOk = twilio.validateRequest(
+      twilioAuth,
+      twilioSignature,
+      req.url,
+      signatureParams
+    )
+
+    if (!signatureOk) {
+      return NextResponse.json(
+        { success: false, error: "Invalid Twilio signature" },
+        { status: 403 }
+      )
+    }
+
     const from = formData.get("From") as string
     const buttonPayload = formData.get("ButtonPayload") as string
     const messageSid = formData.get("MessageSid") as string
@@ -597,13 +632,24 @@ export async function POST(req: NextRequest) {
       }
 
       // Send latest admin reply if exists
-      if (order.whatsappConversation.length > 0) {
+      if (
+        order.whatsappConversation.length > 0 &&
+        twilioClient &&
+        whatsappNumber
+      ) {
         const lastReply = order.whatsappConversation[0]
         await twilioClient.messages.create({
           from: `whatsapp:${whatsappNumber}`,
           to: from,
           body: `Regarding order #${order.orderNumber}:\n\n${lastReply.content}`,
         })
+      } else if (
+        order.whatsappConversation.length > 0 &&
+        (!twilioClient || !whatsappNumber)
+      ) {
+        console.error(
+          "incoming-message: Twilio client or TWILIO_WHATSAPP_SENDER missing; skipping outbound WhatsApp"
+        )
       }
 
       return NextResponse.json({ success: true })
@@ -611,6 +657,16 @@ export async function POST(req: NextRequest) {
 
     // Handle order confirmation requests (View Ordered Items button)
     else if (buttonPayload && isValidObjectId(buttonPayload)) {
+      if (!twilioClient || !whatsappNumber) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "WhatsApp messaging is not configured",
+          },
+          { status: 503 }
+        )
+      }
+
       console.log(`Fetching order details for ID: ${buttonPayload}`)
 
       const order = await getFullOrderDetails(buttonPayload)
@@ -781,11 +837,10 @@ export async function POST(req: NextRequest) {
 }
 
 export async function GET() {
-  return NextResponse.json({
-    status: "operational",
-    message: "WhatsApp webhook endpoint is ready",
-    instructions: "Send POST requests from Twilio to handle messages",
-  })
+  if (process.env.NODE_ENV === "production") {
+    return NextResponse.json({ error: "Not found" }, { status: 404 })
+  }
+  return NextResponse.json({ status: "ok" })
 }
 
 // import { generateOrderConfirmationMessage } from "@/lib/actions/whatsAppMessages/generateOrderConfirmationMessage"

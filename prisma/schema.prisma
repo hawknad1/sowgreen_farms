@@ -50,30 +50,51 @@ model Session {
 }
 
 model User {
-  id                String            @id @default(auto()) @map("_id") @db.ObjectId
-  name              String?
-  email             String?           @unique
-  hashedPassword    String?
-  emailVerified     DateTime?
-  image             String?
-  role              String            @default("user") // Default role is "user"
-  balance           Float             @default(0.0) // Default balance is 0.0
-  phone             String?
-  address           String?
-  dateOfBirth       String?
-  whatsappOptIn     Boolean?
-  userWhatsappOptIn Json?
-  country           String?
-  city              String?
-  wishlists         Wishlist[]
-  accounts          Account[] // A user can have multiple accounts
-  sessions          Session[] // A user can have multiple sessions
-  customer          Customer? // A user can have one customer profile
-  orders            Order[]           @relation("UserOrders") // A user can have multiple orders
-  shippingAddresses ShippingAddress[] @relation("UserShippingAddresses") // A user can have multiple shipping addresses
-  authenticators    Authenticator[] // A user can have multiple authenticators
-  createdAt         DateTime          @default(now()) // Automatically set on creation
-  updatedAt         DateTime          @updatedAt // Automatically updated on change
+  id                     String              @id @default(auto()) @map("_id") @db.ObjectId
+  name                   String?
+  email                  String?             @unique
+  hashedPassword         String?
+  emailVerified          DateTime?
+  image                  String?
+  role                   String              @default("user") // Default role is "user"
+  balance                Float               @default(0.0) // Default balance is 0.0
+  phone                  String?
+  address                String?
+  dateOfBirth            String?
+  whatsappOptIn          Boolean?
+  userWhatsappOptIn      Json?
+  country                String?
+  city                   String?
+  region                 String?
+  wishlists              Wishlist[]
+  accounts               Account[] // A user can have multiple accounts
+  sessions               Session[] // A user can have multiple sessions
+  customer               Customer? // A user can have one customer profile
+  orders                 Order[]             @relation("UserOrders") // A user can have multiple orders
+  shippingAddresses      ShippingAddress[]   @relation("UserShippingAddresses") // A user can have multiple shipping addresses
+  authenticators         Authenticator[] // A user can have multiple authenticators
+  balanceAdjustments     BalanceAdjustment[] @relation("BalanceAdjustmentCustomer")
+  balanceAdjustmentsMade BalanceAdjustment[] @relation("BalanceAdjustmentActor")
+  createdAt              DateTime            @default(now()) // Automatically set on creation
+  updatedAt              DateTime            @updatedAt // Automatically updated on change
+}
+
+model BalanceAdjustment {
+  id              String   @id @default(auto()) @map("_id") @db.ObjectId
+  customerId      String   @db.ObjectId
+  customer        User     @relation("BalanceAdjustmentCustomer", fields: [customerId], references: [id])
+  actorId         String   @db.ObjectId
+  actor           User     @relation("BalanceAdjustmentActor", fields: [actorId], references: [id])
+  action          String
+  amount          Float
+  previousBalance Float
+  newBalance      Float
+  reason          String
+  requestId       String   @unique
+  createdAt       DateTime @default(now())
+
+  @@index([customerId, createdAt])
+  @@index([actorId, createdAt])
 }
 
 model VerificationToken {
@@ -137,6 +158,9 @@ model ShippingAddress {
   // Add relationship to User
   userId         String?   @db.ObjectId
   user           User?     @relation(fields: [userId], references: [id], name: "UserShippingAddresses")
+
+  @@index([email])
+  @@index([name])
 }
 
 model Product {
@@ -164,6 +188,12 @@ model Product {
   partner        Partner?         @relation(fields: [partnerId], references: [id])
   priceHistory   PriceHistory[]
   productHistory ProductHistory[]
+
+  @@index([categoryName, title])
+  @@index([categoryName, purchaseCount])
+  @@index([discount, title])
+  @@index([purchaseCount])
+  @@index([createdAt])
 }
 
 model ProductVariant {
@@ -373,6 +403,12 @@ model Order {
   user                     User?             @relation(fields: [userId], references: [id], name: "UserOrders")
   createdAt                DateTime          @default(now())
   updatedAt                DateTime          @updatedAt
+
+  @@index([createdAt])
+  @@index([status, createdAt])
+  @@index([paymentAction])
+  @@index([updatedOrderTotal])
+  @@index([userId, createdAt])
 }
 
 model WhatsappMessage {
@@ -506,6 +542,8 @@ model TaxRate {
   country   String? // Optional: for country-specific rates
   region    String? // Optional: for state-specific rates
   isActive  Boolean  @default(true)
+  createdBy String?
+  updatedBy String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }

@@ -3,10 +3,8 @@ import prisma from "@/lib/prismadb"
 import { NextResponse } from "next/server"
 
 // app/api/orders/[id]/read-replies/route.ts
-export async function POST(
-  req: Request,
-  { params }: { params: { id: string } }
-) {
+export async function POST(req: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params
   const session = await auth()
 
   if (!session?.user) {

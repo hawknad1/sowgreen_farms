@@ -1,9 +1,10 @@
 "use client"
 import AdminProductDetailCard from "@/components/admin/AdminProductDetailCard"
 import { Product } from "@/types"
-import React, { useEffect, useState } from "react"
+import React, { use, useEffect, useState } from "react"
 
-const ViewDeliveriesPage = ({ params }: { params: { id: string } }) => {
+const ViewDeliveriesPage = ({ params }: { params: Promise<{ id: string }> }) => {
+  use(params)
   const [product, setProduct] = useState<Product | null>(null)
   const [loading, setLoading] = useState(true)
 

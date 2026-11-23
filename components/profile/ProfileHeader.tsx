@@ -2,6 +2,7 @@ import React from "react"
 import { Avatar } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Camera, Edit } from "lucide-react"
+import Image from "next/image"
 
 interface ProfileHeaderProps {
   user: {
@@ -18,11 +19,13 @@ const ProfileHeader = ({ user, onEdit, isEditing }: ProfileHeaderProps) => {
     <div className="flex flex-col md:flex-row items-center gap-6 p-6 bg-white rounded-lg shadow-sm">
       <div className="relative">
         <Avatar className="h-24 w-24 border-4 border-white shadow">
-          <div className="bg-gray-200 h-full w-full flex items-center justify-center text-2xl font-semibold text-gray-600">
+          <div className="relative bg-gray-200 h-full w-full flex items-center justify-center text-2xl font-semibold text-gray-600">
             {user.avatar ? (
-              <img
+              <Image
                 src={user.avatar}
                 alt={user.name}
+                fill
+                sizes="96px"
                 className="h-full w-full object-cover"
               />
             ) : (

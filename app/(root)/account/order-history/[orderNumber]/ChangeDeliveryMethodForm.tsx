@@ -21,16 +21,12 @@ import { deductBalance } from "@/lib/actions/deductBalance"
 import { generateUpdatedDeliveryMethod } from "@/lib/actions/whatsAppMessages/generateUpdatedDeliveryMethod"
 import { formatDeliveryDate } from "@/lib/formateDeliveryDate"
 import { getUpcomingDeliveryDates } from "@/lib/getUpcomingDeliveryDates"
-import {
-  CheckoutSchema,
-  DeliveryMethodSchema,
-  editDeliveryMethod,
-} from "@/schemas"
+import { DeliveryMethodSchema } from "@/schemas"
 import { useDeliveryStore } from "@/store"
 import { CitiesWithFees, Order, User } from "@/types"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useSession } from "next-auth/react"
-import React, { useEffect, useMemo, useState } from "react"
+import React, { useEffect, useState } from "react"
 import { useForm } from "react-hook-form"
 import toast from "react-hot-toast"
 import { z } from "zod"
@@ -59,6 +55,10 @@ const ChangeDeliveryMethodForm = ({ order }: Props) => {
   const setDeliveryFee = useDeliveryStore((state) => state.setDeliveryFee)
   const { data: session } = useSession()
   const user = session?.user
+  const safeDeliveryFee =
+    typeof deliveryFee === "number" && Number.isFinite(deliveryFee)
+      ? deliveryFee
+      : order?.deliveryFee ?? 0
 
   const form = useForm<z.infer<typeof DeliveryMethodSchema>>({
     resolver: zodResolver(DeliveryMethodSchema),
@@ -71,10 +71,16 @@ const ChangeDeliveryMethodForm = ({ order }: Props) => {
     },
   })
 
-  const orderTotal = order?.total + deliveryFee
+  const orderTotal = (order?.total ?? 0) + safeDeliveryFee
 
   const balance = activeUser?.user?.balance
-  const { updatedOrderTotal } = deductBalance(balance, orderTotal)
+  const safeBalance =
+    typeof balance === "number" && Number.isFinite(balance) ? balance : 0
+  const { updatedOrderTotal } = deductBalance(safeBalance, orderTotal)
+  const safeUpdatedOrderTotal =
+    typeof updatedOrderTotal === "number" && Number.isFinite(updatedOrderTotal)
+      ? updatedOrderTotal
+      : orderTotal
 
   // Watch the `city` field and update `selectedCity` state
   const cityValue = form.watch("city")
@@ -124,10 +130,10 @@ const ChangeDeliveryMethodForm = ({ order }: Props) => {
       newDeliveryFee = cityDeliveryPrices[selectedCity]
     }
 
-    if (deliveryFee !== newDeliveryFee) {
+    if (safeDeliveryFee !== newDeliveryFee) {
       setDeliveryFee(newDeliveryFee)
     }
-  }, [selectedCity, selectedDeliveryMethod, deliveryFee, setDeliveryFee])
+  }, [selectedCity, selectedDeliveryMethod, safeDeliveryFee, setDeliveryFee])
 
   // Fetch pickup options
   useEffect(() => {
@@ -159,7 +165,7 @@ const ChangeDeliveryMethodForm = ({ order }: Props) => {
 
   // Handle form submission
   const updateShippingAddress = async (
-    values: z.infer<typeof editDeliveryMethod>
+    values: z.infer<typeof DeliveryMethodSchema>
   ) => {
     const address = values.address
     const city = values.city
@@ -171,7 +177,7 @@ const ChangeDeliveryMethodForm = ({ order }: Props) => {
         ? order.shippingAddress.deliveryMethod // Use the existing delivery method
         : selectedDeliveryMethod === "schedule-pickup"
         ? selectedPickupOption
-        : selectedDeliveryMethod.split("-")[0]
+        : selectedDeliveryMethod.split("-")[0].trim()
 
     // Determine the delivery date
     const existingDeliveryDate =
@@ -179,26 +185,33 @@ const ChangeDeliveryMethodForm = ({ order }: Props) => {
         ? order.deliveryDate // Use the existing delivery date
         : deliveryDate
 
+    if (selectedDeliveryMethod === "schedule-pickup" && !selectedPickupOption) {
+      toast.error("Please select a pickup option before saving.")
+      return
+    }
+
     setIsSaving(true)
     try {
       const res = await fetch(`/api/orders/${order.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          deliveryFee,
+          deliveryFee: safeDeliveryFee,
           address,
           city,
           region,
           deliveryMethod,
-          deliveryDate,
-          updatedOrderTotal,
+          deliveryDate: existingDeliveryDate,
+          updatedOrderTotal: safeUpdatedOrderTotal,
         }),
       })
 
       if (!res.ok) {
         const errorData = await res.json()
         console.error("Failed to update order:", errorData)
-        throw new Error(errorData.message || "Failed to update order")
+        throw new Error(
+          errorData.message || errorData.error || "Failed to update order"
+        )
       }
 
       const data = await res.json()
@@ -206,11 +219,21 @@ const ChangeDeliveryMethodForm = ({ order }: Props) => {
       toast.success("Delivery method updated!")
     } catch (error) {
       console.log("Error updating order:", error)
-      toast.error("An unexpected error occurred while updating the order")
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "An unexpected error occurred while updating the order"
+      )
     } finally {
       setIsSaving(false)
     }
   }
+
+  useEffect(() => {
+    if (typeof order?.deliveryFee === "number" && Number.isFinite(order.deliveryFee)) {
+      setDeliveryFee(order.deliveryFee)
+    }
+  }, [order?.deliveryFee, setDeliveryFee])
 
   useEffect(() => {
     const getUser = async () => {
@@ -236,25 +259,6 @@ const ChangeDeliveryMethodForm = ({ order }: Props) => {
     }
     getUser()
   }, [user?.email])
-
-  useEffect(() => {
-    async function updateOrderTotal() {
-      try {
-        const res = await fetch(`/api/orders/${order?.id}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            updatedOrderTotal,
-          }),
-        })
-
-        if (!res.ok) throw new Error(res.statusText)
-      } catch (error) {
-        console.log(error)
-      }
-    }
-    updateOrderTotal()
-  }, [deliveryFee])
 
   const onSubmit = (values: z.infer<typeof DeliveryMethodSchema>) =>
     updateShippingAddress(values)
@@ -377,6 +381,14 @@ const ChangeDeliveryMethodForm = ({ order }: Props) => {
                         onClick={() => {
                           setSelectedDeliveryMethod("existing-delivery")
                           setDeliveryDate(order.deliveryDate || "")
+                          form.setValue("deliveryMethod", "existing-delivery", {
+                            shouldDirty: true,
+                            shouldValidate: true,
+                          })
+                          form.setValue("pickupOption", "", {
+                            shouldDirty: true,
+                            shouldValidate: true,
+                          })
                         }}
                       >
                         <span className="font-semibold">
@@ -415,8 +427,16 @@ const ChangeDeliveryMethodForm = ({ order }: Props) => {
                             onClick={() => {
                               setSelectedDeliveryMethod(method.value)
                               setDeliveryDate(method.date || "")
+                              form.setValue("deliveryMethod", method.value, {
+                                shouldDirty: true,
+                                shouldValidate: true,
+                              })
                               if (method.value !== "schedule-pickup") {
                                 setSelectedPickupOption("") // Reset pickup option
+                                form.setValue("pickupOption", "", {
+                                  shouldDirty: true,
+                                  shouldValidate: true,
+                                })
                               }
                             }}
                           >
@@ -470,6 +490,10 @@ const ChangeDeliveryMethodForm = ({ order }: Props) => {
                                         onChange={() => {
                                           setSelectedPickupOption(option)
                                           setDeliveryDate(date || "")
+                                          form.setValue("pickupOption", option, {
+                                            shouldDirty: true,
+                                            shouldValidate: true,
+                                          })
                                         }}
                                       />
                                       <span>{`${option} - ${date}`}</span>

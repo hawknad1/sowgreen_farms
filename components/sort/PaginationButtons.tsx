@@ -1,5 +1,6 @@
 "use client"
-import React from "react"
+
+import type { Category } from "@/types"
 import { useSearchParams, useRouter, usePathname } from "next/navigation"
 import {
   DropdownMenu,
@@ -19,15 +20,29 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-const PaginationButtons = ({ categories }: { categories: any[] }) => {
+const PaginationButtons = ({ categories }: { categories: Category[] }) => {
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const selectedCategory = searchParams.get("category") || "All Categories"
+  const selectedDiscount = searchParams.get("discount") || "all"
 
   const handleCategoryChange = (category: string) => {
     const params = new URLSearchParams(searchParams.toString())
-    params.set("category", category)
+    if (category === "All Category") params.delete("category")
+    else {
+      params.set("category", category)
+      params.delete("collection")
+    }
+    params.delete("page")
+    router.push(`${pathname}?${params.toString()}`)
+  }
+
+  const handleDiscountChange = (discount: string) => {
+    const params = new URLSearchParams(searchParams.toString())
+    if (discount === "all") params.delete("discount")
+    else params.set("discount", discount)
+    params.delete("page")
     router.push(`${pathname}?${params.toString()}`)
   }
 
@@ -68,17 +83,17 @@ const PaginationButtons = ({ categories }: { categories: any[] }) => {
         </div>
 
         <div className="w-full lg:w-[150px]">
-          <Select>
+          <Select value={selectedDiscount} onValueChange={handleDiscountChange}>
             <SelectTrigger className="w-full font-medium rounded-lg px-4">
               <SelectValue placeholder="Discounts" />
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
                 <SelectItem value="all">All Discounts</SelectItem>
-                <SelectItem value="10">10% Off</SelectItem>
-                <SelectItem value="20">20% Off</SelectItem>
-                <SelectItem value="30">30% Off</SelectItem>
-                <SelectItem value="50">50% Off</SelectItem>
+                <SelectItem value="10">10%+ Off</SelectItem>
+                <SelectItem value="20">20%+ Off</SelectItem>
+                <SelectItem value="30">30%+ Off</SelectItem>
+                <SelectItem value="50">50%+ Off</SelectItem>
               </SelectGroup>
             </SelectContent>
           </Select>

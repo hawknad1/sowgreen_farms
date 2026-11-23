@@ -1,11 +1,18 @@
 "use client"
 
-import { signIn } from "next-auth/react"
+import { getSession, signIn } from "next-auth/react"
 import { useRouter } from "next/navigation"
 import { useState } from "react"
 import { FieldValues, SubmitHandler, useForm } from "react-hook-form"
 import { toast } from "react-hot-toast"
 import { FcGoogle } from "react-icons/fc"
+import { ROOT } from "@/lib/routes"
+
+function staffDashboardPath(role: string | undefined) {
+  return role === "admin" || role === "supervisor"
+    ? "/admin/dashboard"
+    : ROOT
+}
 
 type Variant = "sign-in" | "sign-up"
 
@@ -36,14 +43,16 @@ export function AuthForm({ type }: AuthFormProps) {
         ...data,
         redirect: false,
       })
-        .then((callback) => {
+        .then(async (callback) => {
           if (callback?.error) {
             toast.error("Invalid credentials")
           }
 
           if (callback?.ok && !callback?.error) {
             toast.success("Logged in!")
-            router.push("/dashboard")
+            router.refresh()
+            const session = await getSession()
+            router.push(staffDashboardPath(session?.user?.role as string | undefined))
           }
         })
         .finally(() => setIsLoading(false))
@@ -63,9 +72,13 @@ export function AuthForm({ type }: AuthFormProps) {
             signIn("credentials", {
               ...data,
               redirect: false,
-            }).then((callback) => {
+            }).then(async (callback) => {
               if (callback?.ok) {
-                router.push("/dashboard")
+                router.refresh()
+                const session = await getSession()
+                router.push(
+                  staffDashboardPath(session?.user?.role as string | undefined)
+                )
               }
             })
           } else {
@@ -82,14 +95,16 @@ export function AuthForm({ type }: AuthFormProps) {
     setIsLoading(true)
 
     signIn(action, { redirect: false })
-      .then((callback) => {
+      .then(async (callback) => {
         if (callback?.error) {
           toast.error("Invalid credentials")
         }
 
         if (callback?.ok && !callback?.error) {
           toast.success("Logged in!")
-          router.push("/dashboard")
+          router.refresh()
+          const session = await getSession()
+          router.push(staffDashboardPath(session?.user?.role as string | undefined))
         }
       })
       .finally(() => setIsLoading(false))

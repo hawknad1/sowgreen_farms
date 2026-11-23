@@ -69,11 +69,15 @@ const AddProduct = () => {
 
   const onSubmit = async (data: z.infer<typeof productValidation>) => {
     try {
-      const res = await fetch("http://localhost:3000/api/products", {
+      const res = await fetch("/api/products", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...data,
+          title: data.title,
+          description: data.description ?? "",
+          categoryName: data.categoryName,
+          quantity: 1,
+          variants: [{ price: data.price }],
           imageUrl,
         }),
       })
@@ -92,7 +96,7 @@ const AddProduct = () => {
       const res = await fetch("/api/removeImage", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ publicId }),
+        body: JSON.stringify({ publicIds: [publicId] }),
       })
 
       if (res.ok) {

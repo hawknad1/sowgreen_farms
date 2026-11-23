@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/table"
 import ExportDialog from "@/components/admin/Export"
 import DataSkeletons from "@/components/skeletons/DataSkeletons"
-import { columns } from "@/app/(auth)/admin/(same-layout)/customers/customerColumns"
+import { createCustomerColumns } from "@/app/(auth)/admin/(same-layout)/customers/customerColumns"
 import { UserDetailType } from "@/types"
 
 interface UserProps {
@@ -34,6 +34,7 @@ interface UserProps {
 }
 
 const CustomerDataTableList = ({ users, loading }: UserProps) => {
+  const [rows, setRows] = React.useState(users)
   const [sorting, setSorting] = React.useState<SortingState>([])
   // const [users, setUsers] = React.useState<UserType[]>([])
   // const [loading, setIsLoading] = React.useState(true)
@@ -46,8 +47,25 @@ const CustomerDataTableList = ({ users, loading }: UserProps) => {
     Record<string, boolean>
   >({})
 
+  React.useEffect(() => setRows(users), [users])
+
+  const updateBalance = React.useCallback(
+    (customerId: string, balance: number) => {
+      setRows((current) =>
+        current.map((customer) =>
+          customer.id === customerId ? { ...customer, balance } : customer,
+        ),
+      )
+    },
+    [],
+  )
+  const columns = React.useMemo(
+    () => createCustomerColumns(updateBalance),
+    [updateBalance],
+  )
+
   const table = useReactTable({
-    data: users ?? [], // Ensure data is always an array
+    data: rows ?? [],
     columns,
     onSortingChange: setSorting,
     onColumnFiltersChange: setColumnFilters,

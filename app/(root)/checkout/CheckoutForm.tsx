@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
 import { z } from "zod"
-import { useState, useEffect, useMemo, useCallback } from "react"
+import { useState, useEffect, useMemo, useCallback, useRef } from "react"
 import { useRouter } from "next/navigation"
 import { useSession } from "next-auth/react"
 import { Button } from "@/components/ui/button"
@@ -44,8 +44,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Textarea } from "@/components/ui/textarea"
-import { AlertDestructive } from "@/components/alerts/AlertDestructive"
-import { Dialog, DialogContent } from "@/components/ui/dialog"
 
 interface ExtendedUser {
   email: string
@@ -80,13 +78,6 @@ export function CheckoutForm() {
   const [isDeliveryInfoCollapsed, setIsDeliveryInfoCollapsed] = useState(false)
   const [isDeliveryMethodCollapsed, setIsDeliveryMethodCollapsed] =
     useState(false)
-  const [alertDialog, setAlertDialog] = useState<{
-    open: boolean
-    message: string
-  }>({
-    open: false,
-    message: "",
-  })
 
   const session = useSession()
   const router = useRouter()
@@ -94,45 +85,9 @@ export function CheckoutForm() {
   const setDeliveryFee = useDeliveryStore((state) => state.setDeliveryFee)
   const cart = useCartStore((state) => state.cart)
   const { formValues, setFormValues } = useCheckoutStore()
+  const initialFormValues = useRef(formValues).current
   const user = session?.data?.user as ExtendedUser
 
-  // 🔧 Fetch cities ONCE (remove formValues from deps to stop the loop)
-  useEffect(() => {
-    async function getCityList() {
-      try {
-        const res = await fetch("/api/cities", {
-          method: "GET",
-          cache: "no-store",
-        })
-
-        if (res.ok) {
-          const cityList = await res.json()
-          setList(cityList)
-
-          // Restore form data from Zustand store (one-time after list is ready)
-          if (formValues?.region) {
-            const filtered = cityList.filter(
-              (city: any) => city.region === formValues.region
-            )
-            setFilteredCities(filtered)
-            setSelectedRegion(formValues.region)
-            if (formValues.city) {
-              setSelectedCity(formValues.city)
-            }
-            if ((formValues as any).customCity) {
-              setCustomCity((formValues as any).customCity)
-            }
-          }
-        }
-      } catch (error) {
-        console.log(error)
-      }
-    }
-
-    getCityList()
-  }, []) // 🔧 empty dependency array prevents refetch on each keystroke
-
-  // Initialize form with default values from Zustand store
   const form = useForm<z.infer<typeof CheckoutSchema>>({
     resolver: zodResolver(CheckoutSchema),
     defaultValues: {
@@ -141,6 +96,42 @@ export function CheckoutForm() {
       whatsappOptIn: false,
     },
   })
+
+  // 🔧 Fetch cities ONCE (remove formValues from deps to stop the loop)
+  useEffect(() => {
+    async function getCityList() {
+      try {
+        const res = await fetch("/api/cities")
+
+        if (res.ok) {
+          const cityList = await res.json()
+          setList(cityList)
+
+          // Restore form data from Zustand store (one-time after list is ready)
+          if (initialFormValues?.region) {
+            const filtered = cityList.filter(
+              (city: any) => city.region === initialFormValues.region,
+            )
+            setFilteredCities(filtered)
+            setSelectedRegion(initialFormValues.region)
+            if (initialFormValues.city) {
+              setSelectedCity(initialFormValues.city)
+            }
+            if ((initialFormValues as any).customCity) {
+              setCustomCity((initialFormValues as any).customCity)
+            }
+          }
+        }
+      } catch {
+        form.setError("root", {
+          type: "manual",
+          message: "Delivery locations are temporarily unavailable.",
+        })
+      }
+    }
+
+    getCityList()
+  }, [initialFormValues])
 
   // Set email if user is logged in
   useEffect(() => {
@@ -195,71 +186,36 @@ export function CheckoutForm() {
       })
     }
 
-    // Clear any prior manual error on deliveryMethod once user has picked a valid option
-    if (method && form.getFieldState("deliveryMethod").error) {
+    // Clear deliveryMethod error only when selection is truly valid.
+    const isValidMethodSelection =
+      method !== "schedule-pickup" || Boolean(selectedPickupOption)
+
+    if (isValidMethodSelection && form.getFieldState("deliveryMethod").error) {
       form.clearErrors("deliveryMethod")
     }
   }, [form, selectedDeliveryMethod, selectedPickupOption, selectedDeliveryDate])
-
-  // Get delivery fee from database for unknown locations
-  const getUnknownLocationDeliveryFee = useCallback(async () => {
-    try {
-      const res = await fetch("/api/cities", {
-        method: "GET",
-        cache: "no-store",
-      })
-
-      if (res.ok) {
-        const cityList = await res.json()
-        const unknownLocation = cityList.find(
-          (city: CitiesWithFees) => city.city === "Unknown Location"
-        )
-        return unknownLocation?.deliveryFee || 0
-      }
-    } catch (error) {
-      console.error("Error fetching unknown location fee:", error)
-    }
-    return 0
-  }, [])
 
   // Update delivery fee based on selected city and method
   useEffect(() => {
     if (cart.length === 0) return // Skip if cart is empty
 
-    const updateDeliveryFee = async () => {
-      let newDeliveryFee = 0 // Default fee for schedule-pickup
-
-      if (selectedDeliveryMethod !== "schedule-pickup" && selectedCity) {
-        // Check if the selected city has a delivery price
-        if (cityDeliveryPrices[selectedCity] !== undefined) {
-          newDeliveryFee = cityDeliveryPrices[selectedCity]
-          console.log(`Delivery fee for ${selectedCity}: ${newDeliveryFee}`)
-        }
-        // Handle Unknown Location - fetch fee from database
-        else if (selectedCity === "Unknown Location") {
-          newDeliveryFee = await getUnknownLocationDeliveryFee()
-          console.log(`Delivery fee for Unknown Location: ${newDeliveryFee}`)
-        } else {
-          // Log if city is not found in pricing (for debugging)
-          console.warn(`Delivery fee not found for city: ${selectedCity}`)
-          console.log("Available cities:", Object.keys(cityDeliveryPrices))
-        }
-      }
-
-      if (deliveryFee !== newDeliveryFee) {
-        setDeliveryFee(newDeliveryFee)
-      }
+    let newDeliveryFee = 0
+    if (selectedDeliveryMethod !== "schedule-pickup" && selectedCity) {
+      const configuredCity = list.find(
+        (entry) => entry.city.toLowerCase() === selectedCity.toLowerCase(),
+      )
+      newDeliveryFee =
+        configuredCity?.deliveryFee ?? cityDeliveryPrices[selectedCity] ?? 0
     }
-
-    updateDeliveryFee()
+    if (deliveryFee !== newDeliveryFee) setDeliveryFee(newDeliveryFee)
   }, [
     cart.length,
     selectedDeliveryMethod,
     selectedPickupOption,
     selectedCity,
+    list,
     deliveryFee,
     setDeliveryFee,
-    getUnknownLocationDeliveryFee,
   ])
 
   // Save to store when customCity changes
@@ -301,39 +257,25 @@ export function CheckoutForm() {
   // 🔧 Simplify custom city input change (no double set, no fetch loop)
   const handleCustomCityChange = (value: string) => {
     setCustomCity(value)
-    console.log(value, "value")
   }
 
   const handleFormSubmit = async (values: z.infer<typeof CheckoutSchema>) => {
     try {
-      // if (user?.role === "admin" || user?.role === "supervisor") {
-      //   setIsSubmitting(false)
-      //   setAlertMessage(
-      //     "Website is under development. Please call to place orders."
-      //   )
-      //   return
-      // }
-      if (user?.role !== "admin" && user?.role !== "supervisor") {
-        setAlertDialog({
-          open: true,
-          message: "Website is under development",
-        })
-        return
-      }
-      setIsSubmitting(true)
-
-      // Validate pickup option if "Schedule Pickup" is selected
+      // Validate pickup option before any other early return.
       if (
         selectedDeliveryMethod === "schedule-pickup" &&
         !selectedPickupOption
       ) {
+        setIsDeliveryMethodCollapsed(false)
         form.setError("deliveryMethod", {
           type: "manual",
-          message: "Please select a pickup option.",
+          message: "Please select a pickup location.",
         })
         setIsSubmitting(false)
         return
       }
+
+      setIsSubmitting(true)
 
       // Validate custom city if "Unknown Location" is selected
       if (selectedCity === "Unknown Location" && !customCity.trim()) {
@@ -350,16 +292,19 @@ export function CheckoutForm() {
         ...values,
         deliveryMethod: selectedDelivery,
         deliveryDate: selectedDeliveryDate,
-        customCity:
-          selectedCity === "Unknown Location" ? customCity : undefined,
+        deliveryZone: selectedCity,
+        ...(selectedCity === "Unknown Location"
+          ? {
+              unknownCity: (customCity || values.unknownCity || "").trim(),
+              customCity: (customCity || values.unknownCity || "").trim(),
+            }
+          : {}),
       }
 
       // Store in sessionStorage with error handling
       try {
         sessionStorage.setItem("checkoutData", JSON.stringify(checkoutData))
-        console.log("Checkout data saved to sessionStorage:", checkoutData)
-      } catch (storageError) {
-        console.error("Failed to save to sessionStorage:", storageError)
+      } catch {
         // Optionally show user error
         form.setError("root", {
           type: "manual",
@@ -369,13 +314,8 @@ export function CheckoutForm() {
         return
       }
 
-      // Small delay to ensure sessionStorage is written (especially on slower devices)
-      await new Promise((resolve) => setTimeout(resolve, 100))
-
-      // Navigate to confirmation page
-      await router.push("/confirm-order")
-    } catch (error) {
-      console.error("Error during form submission:", error)
+      router.push("/confirm-order")
+    } catch {
 
       // Show error to user
       form.setError("root", {
@@ -390,16 +330,6 @@ export function CheckoutForm() {
 
   return (
     <>
-      {/* {alertMessage && <AlertDestructive message={alertMessage} />} */}
-      <Dialog
-        open={alertDialog.open}
-        onOpenChange={(open) => setAlertDialog({ ...alertDialog, open })}
-      >
-        <DialogContent className="p-0">
-          <AlertDestructive message={alertDialog.message} />
-        </DialogContent>
-      </Dialog>
-
       <Form {...form}>
         <form
           onSubmit={form.handleSubmit(handleFormSubmit)}
@@ -502,7 +432,7 @@ export function CheckoutForm() {
                                     field.onChange(value)
                                     setSelectedRegion(value)
                                     const filtered = list.filter(
-                                      (city) => city.region === value
+                                      (city) => city.region === value,
                                     )
                                     setFilteredCities(filtered)
                                     form.setValue("city", "")

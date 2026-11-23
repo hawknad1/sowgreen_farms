@@ -1,8 +1,12 @@
 import prisma from "@/lib/prismadb"
 import { NextResponse } from "next/server"
+import { requireRole } from "@/lib/api/authz"
 
 export async function GET(req: Request) {
   try {
+    const roleResult = await requireRole(["admin", "supervisor"])
+    if (!roleResult.ok) return roleResult.response
+
     const customer = await prisma.customer.findMany({
       include: { orders: true, shippingAddresses: true, user: true },
     })
@@ -15,6 +19,9 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    const roleResult = await requireRole(["admin", "supervisor"])
+    if (!roleResult.ok) return roleResult.response
+
     const { email, userId, shippingAddresses } = await req.json()
 
     // Create the customer

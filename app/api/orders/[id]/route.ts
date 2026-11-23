@@ -1,12 +1,73 @@
 import { auth } from "@/auth"
+import { parseJsonWithSchema } from "@/lib/api/validation"
 import prisma from "@/lib/prismadb"
 import { NextRequest, NextResponse } from "next/server"
+import { z } from "zod"
+import { requireRole, requireUser } from "@/lib/api/authz"
+import { calculateUnusedReservedCredit } from "@/lib/order-balance"
 
-export async function GET(
-  req: NextRequest,
-  { params }: { params: { id: string } }
-) {
+async function canAccessOrder(userEmail: string, orderUserId?: string | null) {
+  const actor = await prisma.user.findUnique({
+    where: { email: userEmail },
+    select: { id: true, role: true },
+  })
+
+  if (!actor) return false
+  if (actor.role === "admin" || actor.role === "supervisor") return true
+  return Boolean(orderUserId && actor.id === orderUserId)
+}
+
+const orderProductSchema = z.object({
+  productId: z.string().min(1),
+  quantity: z.number().int().nonnegative(),
+  price: z.number().nonnegative().nullable().optional(),
+  weight: z.number().nullable().optional(),
+  unit: z.string().nullable().optional(),
+  available: z.boolean().optional().default(true),
+})
+
+const updateOrderSchema = z
+  .object({
+    status: z.string().optional(),
+    dispatchRider: z
+      .object({
+        fullName: z.string().min(1),
+        phone: z.string().min(7),
+      })
+      .optional(),
+    paymentAction: z.string().optional(),
+    last4Digits: z.string().nullable().optional(),
+    cardType: z.string().nullable().optional(),
+    paymentMode: z.string().nullable().optional(),
+    deliveryDate: z.string().optional(),
+    deliveryMethod: z.string().optional(),
+    whatsappOptIn: z.boolean().optional(),
+    deliveryFee: z.coerce.number().nonnegative().optional(),
+    specialNotes: z.string().optional(),
+    subtotal: z.coerce.number().nonnegative().optional(),
+    total: z.coerce.number().nonnegative().optional(),
+    shippingAddress: z.any().optional(),
+    referenceNumber: z.string().optional(),
+    balanceDeducted: z.number().optional(),
+    updatedBalance: z.number().optional(),
+    balanceApplied: z.boolean().optional(),
+    creditAppliedTotal: z.number().optional(),
+    updatedOrderTotal: z.coerce.number().optional(),
+    address: z.string().optional(),
+    city: z.string().optional(),
+    region: z.string().optional(),
+    phone: z.string().optional(),
+    email: z.string().email().optional(),
+    products: z.array(orderProductSchema).optional(),
+  })
+  .passthrough()
+
+export async function GET(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params
   try {
+    const userResult = await requireUser()
+    if (!userResult.ok) return userResult.response
+
     const id = params.id
     const order = await prisma.order.findUnique({
       where: { id },
@@ -24,6 +85,13 @@ export async function GET(
         },
       },
     })
+
+    if (!order) {
+      return NextResponse.json({ message: "Order not found" }, { status: 404 })
+    }
+    if (!(await canAccessOrder(userResult.email, order.userId))) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
     return NextResponse.json(order)
   } catch (error) {
     return NextResponse.json(
@@ -33,10 +101,8 @@ export async function GET(
   }
 }
 
-export async function DELETE(
-  req: Request,
-  { params }: { params: { id: string } }
-) {
+export async function DELETE(req: Request, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params
   try {
     const session = await auth()
     if (!session) {
@@ -83,31 +149,8 @@ export async function DELETE(
   }
 }
 
-async function getTotalForOrder(orderId: string): Promise<number> {
-  const orderWithProducts = await prisma.order.findUnique({
-    where: { id: orderId },
-    include: {
-      products: {
-        include: {
-          product: true,
-        },
-      },
-    },
-  })
-
-  if (!orderWithProducts) return 0
-
-  return orderWithProducts.products.reduce((sum, productOrder) => {
-    if (productOrder.available === false) return sum // Skip out-of-stock items
-    const price = productOrder.price || 0
-    return sum + price * productOrder.quantity
-  }, 0)
-}
-
-export async function PUT(
-  req: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function PUT(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params
   try {
     const session = await auth()
     if (!session) {
@@ -116,6 +159,9 @@ export async function PUT(
         { status: 401 }
       )
     }
+
+    const parsed = await parseJsonWithSchema(req, updateOrderSchema)
+    if (!parsed.ok) return parsed.response
 
     const {
       status,
@@ -143,7 +189,7 @@ export async function PUT(
       phone,
       email,
       products, // Allow products to be undefined to signify no change
-    } = await req.json()
+    } = parsed.data
 
     const orderId = params.id
 
@@ -157,6 +203,22 @@ export async function PUT(
 
     if (!existingOrder) {
       return NextResponse.json({ message: "Order not found" }, { status: 404 })
+    }
+
+    const actorEmail = session.user?.email?.trim()
+    if (!actorEmail || !(await canAccessOrder(actorEmail, existingOrder.userId))) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    }
+
+    const actor = await prisma.user.findUnique({
+      where: { email: actorEmail },
+      select: { role: true },
+    })
+    if (actor?.role !== "admin" && actor?.role !== "supervisor") {
+      return NextResponse.json(
+        { error: "Only staff can modify order financial, product, or status data" },
+        { status: 403 }
+      )
     }
 
     // Update or create the dispatch rider if provided
@@ -208,14 +270,7 @@ export async function PUT(
 
         // Add or update products in the order
         const updatedProductsPromises = products.map(
-          async (product: {
-            productId: string
-            quantity: number
-            price: number | null
-            weight: number | null
-            unit: string | null
-            available: boolean
-          }) => {
+          async (product) => {
             const { productId, quantity, available, price, weight, unit } =
               product
 
@@ -274,13 +329,77 @@ export async function PUT(
       }
     }
 
-    // Recalculate the total for the order
-    const updatedTotal = await getTotalForOrder(orderId)
+    // Recalculate from payload when products were updated to avoid an extra DB read.
+    const updatedTotal =
+      products !== undefined
+        ? products.reduce((sum: number, product: any) => {
+            if (product.available === false) return sum
+            return sum + (product.price || 0) * (product.quantity || 0)
+          }, 0)
+        : existingOrder.products.reduce((sum, productOrder) => {
+            if (productOrder.available === false) return sum
+            return sum + (productOrder.price || 0) * productOrder.quantity
+          }, 0)
 
-    // Update the order with new total and other details
-    const updatedOrder = await prisma.order.update({
-      where: { id: orderId },
-      data: {
+    // Settle legacy balances on the server when a staff confirmation marks a
+    // fully credit-covered order as paid.
+    const updatedOrder = await prisma.$transaction(async (transaction) => {
+      const isNewlyPaid =
+        paymentAction === "paid" && existingOrder.paymentAction !== "paid"
+      let resolvedBalanceApplied = balanceApplied
+      let resolvedBalanceDeducted = balanceDeducted
+      const orderGrandTotal =
+        updatedTotal + (deliveryFee ?? existingOrder.deliveryFee ?? 0)
+
+      if (isNewlyPaid && existingOrder.balanceApplied && existingOrder.userId) {
+        const refund = calculateUnusedReservedCredit(
+          orderGrandTotal,
+          existingOrder.balanceDeducted,
+        )
+        if (refund > 0) {
+          await transaction.user.update({
+            where: { id: existingOrder.userId },
+            data: { balance: { increment: refund } },
+          })
+          resolvedBalanceDeducted = Math.max(
+            0,
+            (existingOrder.balanceDeducted ?? 0) - refund,
+          )
+        }
+      } else if (
+        isNewlyPaid &&
+        !existingOrder.balanceApplied &&
+        existingOrder.userId
+      ) {
+        const account = await transaction.user.findUnique({
+          where: { id: existingOrder.userId },
+          select: { balance: true },
+        })
+        const currentBalance = account?.balance ?? 0
+        const snapshot = existingOrder.creditAppliedTotal ?? 0
+        const settlement =
+          snapshot < 0
+            ? Math.min(Math.abs(Math.min(currentBalance, 0)), Math.abs(snapshot))
+            : -Math.min(
+                Math.max(currentBalance, 0),
+                Math.max(
+                  existingOrder.balanceDeducted ?? snapshot,
+                  0,
+                ),
+                orderGrandTotal,
+              )
+        if (settlement !== 0) {
+          await transaction.user.update({
+            where: { id: existingOrder.userId },
+            data: { balance: { increment: settlement } },
+          })
+        }
+        resolvedBalanceApplied = true
+      }
+
+      return transaction.order.update({
+        where: { id: orderId },
+        data: {
         total: updatedTotal,
         status,
         // dispatchRider,
@@ -291,8 +410,8 @@ export async function PUT(
           : undefined,
         paymentAction,
         deliveryDate,
-        balanceDeducted,
-        balanceApplied,
+        balanceDeducted: resolvedBalanceDeducted,
+        balanceApplied: resolvedBalanceApplied,
         deliveryFee,
         last4Digits,
         cardType,
@@ -314,8 +433,9 @@ export async function PUT(
             email,
           },
         },
-      },
-      include: { products: { include: { product: true } } },
+        },
+        include: { products: { include: { product: true } } },
+      })
     })
 
     return NextResponse.json(updatedOrder, { status: 200 })
@@ -325,29 +445,19 @@ export async function PUT(
   }
 }
 
-export async function PATCH(
-  req: NextRequest,
-  { params }: { params: { id: string } }
-) {
-  const session = await auth()
+export async function PATCH(req: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params
   const orderId = params.id
 
-  // 1. Authorization: Ensure an admin is logged in
-  if (!session?.user?.email) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  }
-  // You can add a check for admin role if needed
+  const roleResult = await requireRole(["admin", "supervisor"])
+  if (!roleResult.ok) return roleResult.response
 
   try {
-    const body = await req.json()
-    const { repliedNote } = body
-
-    if (!repliedNote) {
-      return NextResponse.json(
-        { error: "Replied note content is missing" },
-        { status: 400 }
-      )
-    }
+    const parsed = await parseJsonWithSchema(
+      req,
+      z.object({ repliedNote: z.string().trim().min(1).max(1000) }),
+    )
+    if (!parsed.ok) return parsed.response
 
     // 2. Use Prisma's 'push' to add the new note to the array
     const updatedOrder = await prisma.order.update({
@@ -357,8 +467,8 @@ export async function PATCH(
       data: {
         repliedNotes: {
           push: {
-            text: repliedNote,
-            sender: session.user.name || "Admin", // Use admin's name or a default
+            text: parsed.data.repliedNote,
+            sender: roleResult.session.user?.name || roleResult.actor.email,
             read: false, // Mark as unread by default
 
             // The timestamp is set by default in the schema
