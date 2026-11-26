@@ -1,6 +1,5 @@
 "use client"
 
-import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
 import { z } from "zod"
 import { useState, useEffect, useMemo, useCallback, useRef } from "react"
@@ -26,6 +25,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { CheckoutSchema } from "@/schemas"
+import { checkoutResolver } from "@/lib/checkout-resolver"
 import { useCartStore, useCheckoutStore, useDeliveryStore } from "@/store"
 import { cityDeliveryPrices, regions } from "@/constants"
 import { DeliveryMethod } from "./DeliveryMethod"
@@ -66,8 +66,6 @@ export type CheckoutFormValues = {
 }
 
 export function CheckoutForm() {
-  const [selectedDeliveryMethod, setSelectedDeliveryMethod] = useState("")
-  const [selectedPickupOption, setSelectedPickupOption] = useState("")
   const [selectedDeliveryDate, setSelectedDeliveryDate] = useState("")
   const [selectedCity, setSelectedCity] = useState("")
   const [selectedRegion, setSelectedRegion] = useState("")
@@ -89,13 +87,16 @@ export function CheckoutForm() {
   const user = session?.data?.user as ExtendedUser
 
   const form = useForm<z.infer<typeof CheckoutSchema>>({
-    resolver: zodResolver(CheckoutSchema),
+    resolver: checkoutResolver,
     defaultValues: {
       ...formValues,
       deliveryMethod: "",
+      pickupOption: "",
       whatsappOptIn: false,
     },
   })
+  const selectedDeliveryMethod = form.watch("deliveryMethod")
+  const selectedPickupOption = form.watch("pickupOption") ?? ""
 
   // 🔧 Fetch cities ONCE (remove formValues from deps to stop the loop)
   useEffect(() => {
@@ -165,36 +166,6 @@ export function CheckoutForm() {
       : selectedDeliveryMethod
   }, [selectedDeliveryMethod, selectedPickupOption])
 
-  // Keep form field in sync with selected delivery/pickup (fixes submit+navigation for pickup)
-  useEffect(() => {
-    const method =
-      selectedDeliveryMethod === "schedule-pickup"
-        ? selectedPickupOption || "schedule-pickup"
-        : selectedDeliveryMethod
-
-    form.setValue("deliveryMethod", method, {
-      shouldDirty: true,
-      shouldValidate: false,
-    })
-
-    // Type-safe: only set deliveryDate if it's part of the schema
-    const values = form.getValues() as any
-    if ("deliveryDate" in values) {
-      ;(form as any).setValue("deliveryDate", selectedDeliveryDate, {
-        shouldDirty: true,
-        shouldValidate: false,
-      })
-    }
-
-    // Clear deliveryMethod error only when selection is truly valid.
-    const isValidMethodSelection =
-      method !== "schedule-pickup" || Boolean(selectedPickupOption)
-
-    if (isValidMethodSelection && form.getFieldState("deliveryMethod").error) {
-      form.clearErrors("deliveryMethod")
-    }
-  }, [form, selectedDeliveryMethod, selectedPickupOption, selectedDeliveryDate])
-
   // Update delivery fee based on selected city and method
   useEffect(() => {
     if (cart.length === 0) return // Skip if cart is empty
@@ -211,7 +182,6 @@ export function CheckoutForm() {
   }, [
     cart.length,
     selectedDeliveryMethod,
-    selectedPickupOption,
     selectedCity,
     list,
     deliveryFee,
@@ -261,20 +231,6 @@ export function CheckoutForm() {
 
   const handleFormSubmit = async (values: z.infer<typeof CheckoutSchema>) => {
     try {
-      // Validate pickup option before any other early return.
-      if (
-        selectedDeliveryMethod === "schedule-pickup" &&
-        !selectedPickupOption
-      ) {
-        setIsDeliveryMethodCollapsed(false)
-        form.setError("deliveryMethod", {
-          type: "manual",
-          message: "Please select a pickup location.",
-        })
-        setIsSubmitting(false)
-        return
-      }
-
       setIsSubmitting(true)
 
       // Validate custom city if "Unknown Location" is selected
@@ -290,7 +246,10 @@ export function CheckoutForm() {
       // Prepare checkout data
       const checkoutData = {
         ...values,
-        deliveryMethod: selectedDelivery,
+        deliveryMethod:
+          values.deliveryMethod === "schedule-pickup"
+            ? values.pickupOption
+            : values.deliveryMethod,
         deliveryDate: selectedDeliveryDate,
         deliveryZone: selectedCity,
         ...(selectedCity === "Unknown Location"
@@ -328,11 +287,26 @@ export function CheckoutForm() {
     }
   }
 
+  const { errors, isSubmitted } = form.formState
+  const checkoutError = errors.root?.message ??
+    (isSubmitted && Object.keys(errors).some((field) => field !== "root")
+      ? "Check the highlighted fields before continuing."
+      : null)
+
   return (
     <>
       <Form {...form}>
         <form
-          onSubmit={form.handleSubmit(handleFormSubmit)}
+          noValidate
+          onSubmit={form.handleSubmit(handleFormSubmit, (errors) => {
+            if (errors.name || errors.email || errors.phone || errors.region ||
+                errors.city || errors.unknownCity || errors.address) {
+              setIsDeliveryInfoCollapsed(false)
+            }
+            if (errors.deliveryMethod || errors.pickupOption) {
+              setIsDeliveryMethodCollapsed(false)
+            }
+          })}
           onChange={saveToStore}
           className="space-y-6 w-full min-h-fit"
         >
@@ -605,7 +579,7 @@ export function CheckoutForm() {
                       <CardTitle className="text-lg font-bold text-primary">
                         Delivery Method
                       </CardTitle>
-                      {selectedDeliveryMethod && (
+                      {selectedDelivery && (
                         <div className="flex items-center">
                           <span className="text-sm flex items-center gap-x-1 text-green-600 mr-2">
                             <CheckCircle2 className="ml-2 h-4 w-4 text-green-500" />{" "}
@@ -618,7 +592,7 @@ export function CheckoutForm() {
                           )}
                         </div>
                       )}
-                      {!selectedDeliveryMethod && (
+                      {!selectedDelivery && (
                         <div className="flex items-center">
                           {isDeliveryMethodCollapsed ? (
                             <ChevronDown className="h-5 w-5 text-primary" />
@@ -634,12 +608,7 @@ export function CheckoutForm() {
                     <CardContent>
                       <DeliveryMethod
                         form={form}
-                        setSelectedDeliveryMethod={setSelectedDeliveryMethod}
-                        selectedDeliveryMethod={selectedDeliveryMethod}
-                        setSelectedPickupOption={setSelectedPickupOption}
-                        selectedPickupOption={selectedPickupOption}
                         setSelectedDeliveryDate={setSelectedDeliveryDate}
-                        selectedDeliveryDate={selectedDeliveryDate}
                       />
                     </CardContent>
                   )}
@@ -702,6 +671,11 @@ export function CheckoutForm() {
                     selectedDeliveryMethod={selectedDeliveryMethod}
                     deliveryFee={deliveryFee}
                   />
+                  {checkoutError && (
+                    <p role="alert" className="mt-4 rounded-md bg-red-50 p-3 text-sm text-red-800">
+                      {checkoutError}
+                    </p>
+                  )}
                   <Button
                     className="w-full mt-6 bg-primary hover:bg-primary/90 h-12 text-lg"
                     type="submit"

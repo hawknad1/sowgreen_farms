@@ -346,6 +346,7 @@ model ProductOrder {
   productId     String   @db.ObjectId
   orderId       String   @db.ObjectId
   price         Float?
+  baseUnitPrice Float?
   weight        Int?
   unit          String?
   quantity      Int

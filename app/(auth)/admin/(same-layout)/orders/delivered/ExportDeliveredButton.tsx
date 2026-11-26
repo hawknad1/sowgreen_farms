@@ -1,23 +1,24 @@
 "use client"
 
 import { Button } from "@/components/ui/button"
-import exportDeliveredSheet from "@/lib/actions/exports/exportDelivered"
-import downloadExcel from "@/lib/downloadExcel"
 import { useDateRangeStore } from "@/store"
 import { ArrowDownTrayIcon } from "@heroicons/react/20/solid"
 import { useState } from "react"
+import toast from "react-hot-toast"
 
 export default function ExportDeliveredButton() {
   const { dateRange } = useDateRangeStore()
   const [isLoading, setIsLoading] = useState(false) // Loading state
 
   const handleExport = async () => {
+    const [from, to] = dateRange
+    if (!from || !to) return
     setIsLoading(true) // Set loading state to true
     try {
-      await exportDeliveredSheet(dateRange[0], dateRange[1]) // Ensure downloadExcel is a promise
-      // window.location.reload() // Reload the page after download
+      const { default: exportDeliveredSheet } = await import("@/lib/actions/exports/exportDelivered")
+      await exportDeliveredSheet(from, to)
     } catch (error) {
-      console.error("Export failed:", error) // Handle errors if needed
+      toast.error(error instanceof Error ? error.message : "Failed to export delivered orders")
     } finally {
       setIsLoading(false) // Reset loading state
     }
@@ -26,7 +27,7 @@ export default function ExportDeliveredButton() {
   return (
     <Button
       onClick={handleExport}
-      disabled={isLoading} // Disable button while loading
+      disabled={isLoading || !dateRange[0] || !dateRange[1]}
       className={`w-full max-w-60 flex gap-x-2 ${
         isLoading ? "opacity-50 cursor-not-allowed" : ""
       }`}

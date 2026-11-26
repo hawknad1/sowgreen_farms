@@ -1,5 +1,6 @@
 import { requireRole } from "@/lib/api/authz"
 import prisma from "@/lib/prismadb"
+import { deliveryExportDay, parseExportDay } from "@/lib/order-export"
 import { NextRequest, NextResponse } from "next/server"
 
 const MAX_EXPORT_ORDERS = 5_000
@@ -18,11 +19,11 @@ export async function GET(req: NextRequest) {
     )
   }
 
-  const from = new Date(fromValue)
-  const to = new Date(toValue)
+  const from = parseExportDay(fromValue)
+  const to = parseExportDay(toValue)
   if (
-    Number.isNaN(from.getTime()) ||
-    Number.isNaN(to.getTime()) ||
+    !from ||
+    !to ||
     from > to ||
     to.getTime() - from.getTime() > MAX_RANGE_MS
   ) {
@@ -31,7 +32,25 @@ export async function GET(req: NextRequest) {
       { status: 400 }
     )
   }
-  to.setHours(23, 59, 59, 999)
+  const status = req.nextUrl.searchParams.get("status") ?? "confirmed"
+  if (status !== "confirmed" && status !== "delivered") {
+    return NextResponse.json({ error: "Invalid export status" }, { status: 400 })
+  }
+  const endExclusive = new Date(to.getTime() + 86_400_000)
+  const deliveryDays = new Map<string, string>()
+  if (status === "delivered") {
+    const dates = await prisma.order.groupBy({
+      by: ["deliveryDate"],
+      where: { status, deliveryDate: { not: null } },
+    })
+    for (const { deliveryDate } of dates) {
+      if (!deliveryDate) continue
+      const day = deliveryExportDay(deliveryDate)
+      if (day && day >= fromValue && day <= toValue) {
+        deliveryDays.set(deliveryDate, day)
+      }
+    }
+  }
 
   const [products, orders] = await Promise.all([
     prisma.product.findMany({
@@ -40,8 +59,10 @@ export async function GET(req: NextRequest) {
     }),
     prisma.order.findMany({
       where: {
-        status: "confirmed",
-        createdAt: { gte: from, lte: to },
+        status,
+        ...(status === "delivered"
+          ? { deliveryDate: { in: [...deliveryDays.keys()] } }
+          : { createdAt: { gte: from, lt: endExclusive } }),
       },
       orderBy: { createdAt: "asc" },
       take: MAX_EXPORT_ORDERS + 1,
@@ -56,6 +77,9 @@ export async function GET(req: NextRequest) {
         subtotal: true,
         deliveryFee: true,
         updatedOrderTotal: true,
+        deliveryDate: true,
+        paymentMode: true,
+        paymentAction: true,
         shippingAddress: {
           select: {
             id: true,
@@ -66,13 +90,8 @@ export async function GET(req: NextRequest) {
           },
         },
         products: {
-          select: {
-            productId: true,
-            quantity: true,
-            weight: true,
-            unit: true,
-            price: true,
-            available: true,
+          // Load the scalar fields known to the running Prisma client.
+          include: {
             product: { select: { title: true } },
           },
         },
@@ -87,7 +106,25 @@ export async function GET(req: NextRequest) {
     )
   }
 
-  const response = NextResponse.json({ products, orders })
+  const response = NextResponse.json({
+    products,
+    orders: orders.map((order) => ({
+      ...order,
+      products: order.products.map((line) => ({
+        productId: line.productId,
+        quantity: line.quantity,
+        weight: line.weight,
+        unit: line.unit,
+        price: line.price,
+        available: line.available,
+        product: line.product,
+        baseUnitPrice: status === "delivered" ? line.baseUnitPrice ?? null : undefined,
+      })),
+      exportDay: status === "delivered"
+        ? deliveryDays.get(order.deliveryDate ?? "")
+        : order.createdAt.toISOString().slice(0, 10),
+    })),
+  })
   response.headers.set("Cache-Control", "private, no-store")
   return response
 }

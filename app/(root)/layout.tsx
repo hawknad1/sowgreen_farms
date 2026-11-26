@@ -8,6 +8,7 @@ import "../globals.css"
 import { Toaster } from "react-hot-toast"
 import { BalanceProvider } from "@/context/BalanceContext"
 import TaxRateRefresh from "@/components/TaxRateRefresh"
+import CartSync from "@/components/CartSync"
 import { TaxService } from "@/lib/serviceCharge"
 
 // Define fonts
@@ -54,6 +55,7 @@ export default async function RootLayout({
       >
         <body className="min-h-screen flex flex-col">
           <BalanceProvider>
+            <CartSync />
             <TaxRateRefresh
               initialVersion={taxVersion}
               initialRate={taxState?.rate ?? null}

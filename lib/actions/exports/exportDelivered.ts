@@ -1,4 +1,4 @@
-import { formatDate } from "@/lib/formatDate"
+import { cashMerchandiseSplit, fetchOrderExport } from "@/lib/order-export"
 import ExcelJS from "exceljs"
 
 // // Fetch products from the API and extract details
@@ -341,6 +341,7 @@ interface OrderProduct {
   weight?: number
   unit?: string
   price: number
+  baseUnitPrice?: number | null
   available?: boolean
   unitsPerPack?: number // Number of units in this variant (e.g., 1 egg or 30 eggs)
   variantName?: string // e.g., "Single", "Crate", "Dozen"
@@ -351,6 +352,7 @@ interface OrderProduct {
 }
 
 interface Order {
+  exportDay: string
   id: string
   orderNumber: string
   status: string
@@ -548,175 +550,12 @@ const COLORS = {
   cardPurple: { argb: "E2E4FA" },
 } as const
 
-// Fetch products from the API and extract details
-async function fetchProducts(): Promise<Product[]> {
-  try {
-    const response = await fetch("/api/products")
-    if (!response.ok) {
-      throw new Error(`Failed to fetch products: ${response.statusText}`)
-    }
-    const data = await response.json()
-    return data.sort((a: Product, b: Product) => a.title.localeCompare(b.title))
-  } catch (error) {
-    console.error("Error fetching products:", error)
-    return []
-  }
-}
-
-// Fetch orders from the API
-async function fetchOrders(status?: string): Promise<Order[]> {
-  try {
-    const queryParams = new URLSearchParams()
-
-    // Only filter by status, not by date - we'll filter by deliveryDate client-side
-    if (status) queryParams.append("status", status)
-
-    const url = `/api/orders${queryParams.toString() ? "?" + queryParams.toString() : ""}`
-    console.log("Fetching orders from:", url)
-
-    const response = await fetch(url)
-
-    if (!response.ok) {
-      throw new Error(`Failed to fetch orders: ${response.statusText}`)
-    }
-
-    const data = await response.json()
-    console.log(
-      `API returned ${data.length} orders with status="${status || "any"}"`
-    )
-    return data
-  } catch (error) {
-    console.error("Error fetching orders:", error)
-    return []
-  }
-}
-
-// Parse formatted date string like "Wednesday, Jul 16th, 2025"
-function parseDeliveryDate(dateString: string): Date | null {
-  try {
-    // Remove day of week and ordinal suffixes (st, nd, rd, th)
-    const cleanedDate = dateString
-      .replace(/^[A-Za-z]+,\s*/, "") // Remove "Wednesday, "
-      .replace(/(\d+)(st|nd|rd|th)/, "$1") // Remove ordinal suffixes
-
-    // Parse the cleaned date
-    const parsedDate = new Date(cleanedDate)
-
-    // Check if date is valid
-    if (isNaN(parsedDate.getTime())) {
-      console.error(
-        "Invalid date after parsing:",
-        cleanedDate,
-        "from original:",
-        dateString
-      )
-      return null
-    }
-
-    // Normalize to start of day for consistent comparison
-    parsedDate.setHours(0, 0, 0, 0)
-
-    return parsedDate
-  } catch (error) {
-    console.error("Error parsing date:", dateString, error)
-    return null
-  }
-}
-
-// Filter orders by delivery date and status
-function filterOrdersByDeliveryDate(
-  orders: Order[],
-  from: Date,
-  to: Date
-): Order[] {
-  // Normalize input dates to start/end of day in LOCAL timezone
-  const fromDate = new Date(from)
-  fromDate.setHours(0, 0, 0, 0)
-
-  const toDate = new Date(to)
-  toDate.setHours(23, 59, 59, 999)
-
-  console.log("\n=== DATE FILTERING DEBUG ===")
-  console.log("Input from date:", from)
-  console.log("Input to date:", to)
-  console.log(
-    "Normalized from date:",
-    fromDate.toDateString(),
-    "→",
-    fromDate.toISOString()
-  )
-  console.log(
-    "Normalized to date:",
-    toDate.toDateString(),
-    "→",
-    toDate.toISOString()
-  )
-
-  const filtered = orders.filter((order, index) => {
-    const shouldLog = index < 5 // Log first 5 orders for debugging
-
-    if (shouldLog)
-      console.log(
-        `\nChecking order ${index + 1}/${orders.length}: ${order.orderNumber}`
-      )
-
-    // Ensure order is delivered
-    if (order.status !== "delivered") {
-      if (shouldLog)
-        console.log(`  ✗ Status is "${order.status}", not "delivered"`)
-      return false
-    }
-    if (shouldLog) console.log(`  ✓ Status is "delivered"`)
-
-    // Ensure deliveryDate exists
-    if (!order.deliveryDate) {
-      if (shouldLog) console.log(`  ✗ No deliveryDate field`)
-      return false
-    }
-    if (shouldLog) console.log(`  ✓ Has deliveryDate: "${order.deliveryDate}"`)
-
-    // Parse the formatted delivery date
-    const deliveryDate = parseDeliveryDate(order.deliveryDate)
-
-    if (!deliveryDate) {
-      console.warn(`  ✗ Could not parse delivery date: "${order.deliveryDate}"`)
-      return false
-    }
-
-    // Check if delivery date is within range (inclusive)
-    const deliveryTimestamp = deliveryDate.getTime()
-    const fromTimestamp = fromDate.getTime()
-    const toTimestamp = toDate.getTime()
-
-    const isAfterFrom = deliveryTimestamp >= fromTimestamp
-    const isBeforeTo = deliveryTimestamp <= toTimestamp
-    const isInRange = isAfterFrom && isBeforeTo
-
-    if (shouldLog || !isInRange) {
-      console.log(`  Delivery timestamp: ${deliveryTimestamp}`)
-      console.log(`  From timestamp: ${fromTimestamp}`)
-      console.log(`  To timestamp: ${toTimestamp}`)
-      console.log(`  Is after from date? ${isAfterFrom}`)
-      console.log(`  Is before to date? ${isBeforeTo}`)
-      console.log(
-        `  ${isInRange ? "✓ IN RANGE - INCLUDED" : "✗ OUT OF RANGE - EXCLUDED"}`
-      )
-    }
-
-    return isInRange
-  })
-
-  return filtered
-}
-
 // Group orders by delivery date
 function groupOrdersByDeliveryDate(orders: Order[]): Map<string, Order[]> {
   const grouped = new Map<string, Order[]>()
 
   orders.forEach((order) => {
-    if (!order.deliveryDate) return
-
-    const dateKey = order.deliveryDate
+    const dateKey = order.exportDay
     if (!grouped.has(dateKey)) {
       grouped.set(dateKey, [])
     }
@@ -724,12 +563,7 @@ function groupOrdersByDeliveryDate(orders: Order[]): Map<string, Order[]> {
   })
 
   // Sort by date
-  const sortedEntries = Array.from(grouped.entries()).sort((a, b) => {
-    const dateA = parseDeliveryDate(a[0])
-    const dateB = parseDeliveryDate(b[0])
-    if (!dateA || !dateB) return 0
-    return dateA.getTime() - dateB.getTime()
-  })
+  const sortedEntries = Array.from(grouped.entries()).sort(([a], [b]) => a.localeCompare(b))
 
   return new Map(sortedEntries)
 }
@@ -834,6 +668,8 @@ function styleTotalsRow(worksheet: any, products: Product[]) {
     "Customer Name",
     "Payment Mode",
     "Action",
+    0,
+    0,
   ])
 
   totalsRowData.eachCell((cell: any) => {
@@ -937,7 +773,7 @@ function stylePaymentModes(worksheet: any, products: Product[]) {
 // Apply borders to all cells
 function applyBorders(worksheet: any, products: Product[]) {
   const totalRows = worksheet.rowCount
-  const totalColumns = products.length + 5
+  const totalColumns = products.length + 7
 
   const border = {
     top: { style: "thin" },
@@ -975,8 +811,7 @@ function createWorksheetForDate(
   deliveryDate: string,
   orders: Order[],
   products: Product[],
-  currentDate: string
-): number {
+) {
   // Create worksheet with delivery date as name (sanitize for Excel)
   const sheetName = deliveryDate.replace(/[*?:/\\[\]]/g, "-").substring(0, 31)
   const worksheet = workbook.addWorksheet(sheetName)
@@ -987,6 +822,11 @@ function createWorksheetForDate(
     deliveryDate,
     ...products.map((product) => product.title),
     "Total Revenue",
+    "Customer Name",
+    "Payment Mode",
+    "Action",
+    "Zoroastique Commission Due (GHS)",
+    "Sowgreen Cash Product Proceeds (GHS)",
   ]
   worksheet.addRow(headerRow)
 
@@ -996,14 +836,14 @@ function createWorksheetForDate(
 
   // Process orders and add data rows
   let totalRevenue = 0
+  let commissionCents = 0
+  let proceedsCents = 0
+  let needsPricingReview = false
 
   orders.forEach((order) => {
     const orderNumber = order.orderNumber
-    const balance = order.creditAppliedTotal
-      ? Math.abs(order.creditAppliedTotal)
-      : 0
-    const paymentAction = order.paymentAction.toUpperCase()
-    const customerName = formatCustomerName(order.shippingAddress.name)
+    const paymentAction = order.paymentAction?.toUpperCase() ?? ""
+    const customerName = formatCustomerName(order.shippingAddress?.name ?? "")
 
     // Calculate quantities for each product (returns null instead of "N/A")
     const orderDetails = products.map((product) =>
@@ -1012,10 +852,19 @@ function createWorksheetForDate(
 
     // Use updatedOrderTotal if available, otherwise calculate
     const totalOrderAmount =
-      order.updatedOrderTotal || order.total + order.deliveryFee + balance
+      order.updatedOrderTotal ??
+      Math.max(0, (order.total ?? order.subtotal ?? 0) + (order.deliveryFee ?? 0) -
+        (order.creditAppliedTotal ?? 0))
     totalRevenue += totalOrderAmount
 
-    const paymentMode = order.paymentMode.toUpperCase()
+    const paymentMode = order.paymentMode?.toUpperCase() ?? ""
+    const [commission, proceeds] = cashMerchandiseSplit(order.paymentMode, order.products)
+    if (typeof commission === "number" && typeof proceeds === "number") {
+      commissionCents += Math.round(commission * 100)
+      proceedsCents += Math.round(proceeds * 100)
+    } else if (commission !== null) {
+      needsPricingReview = true
+    }
 
     // Add data row (null values will appear as empty cells)
     worksheet.addRow([
@@ -1025,12 +874,22 @@ function createWorksheetForDate(
       customerName,
       paymentMode,
       paymentAction,
+      commission,
+      proceeds,
     ])
   })
 
   // Calculate and update totals
   calculateColumnTotals(worksheet, products)
   worksheet.getCell(2, products.length + 2).value = totalRevenue
+  const commissionColumn = products.length + 6
+  const proceedsColumn = products.length + 7
+  worksheet.getCell(2, commissionColumn).value = needsPricingReview
+    ? "Incomplete total"
+    : commissionCents / 100
+  worksheet.getCell(2, proceedsColumn).value = needsPricingReview
+    ? "Incomplete total"
+    : proceedsCents / 100
 
   // Apply all styling
   applyAlternatingColors(worksheet, products, worksheet.rowCount)
@@ -1046,7 +905,16 @@ function createWorksheetForDate(
     { width: 20 }, // Customer Name
     { width: 20 }, // Payment Mode
     { width: 20 }, // Action
+    { width: 26, style: { numFmt: "#,##0.00" } },
+    { width: 28, style: { numFmt: "#,##0.00" } },
   ]
+  for (const column of [commissionColumn, proceedsColumn]) {
+    worksheet.getCell(1, column).alignment = {
+      wrapText: true,
+      vertical: "middle",
+      horizontal: "center",
+    }
+  }
 
   // Freeze first 2 rows
   worksheet.views = [
@@ -1059,73 +927,26 @@ function createWorksheetForDate(
     },
   ]
 
-  return totalRevenue
 }
 
 // Main export function
 export default async function exportDeliveredSheet(from: Date, to: Date) {
-  const currentDate = formatDate(new Date())
-
-  // Fetch data - get ALL delivered orders, then filter by deliveryDate client-side
-  const products = await fetchProducts()
-  const allOrders = await fetchOrders("delivered")
-
-  // Filter orders by deliveryDate and ensure status is 'delivered'
-  const orders = filterOrdersByDeliveryDate(allOrders, from, to)
-
-  if (allOrders.length > 0) {
-    console.log("\nSample orders (first 3):")
-    allOrders.slice(0, 3).forEach((order) => {
-      console.log(
-        `  - ${order.orderNumber}: status="${order.status}", deliveryDate="${order.deliveryDate}"`
-      )
-    })
-  }
-
+  const { products, orders } = await fetchOrderExport<Order>(from, to, "delivered")
   if (orders.length === 0) {
-    console.warn("❌ No delivered orders found in the specified date range")
-
-    // Show how many orders were excluded and why
-    const statusIssues = allOrders.filter(
-      (o) => o.status !== "delivered"
-    ).length
-    const noDateIssues = allOrders.filter((o) => !o.deliveryDate).length
-    const dateRangeIssues = allOrders.length - statusIssues - noDateIssues
-
-    let message = `No delivered orders found between ${from.toLocaleDateString()} and ${to.toLocaleDateString()}.\n\n`
-    message += `Total orders fetched: ${allOrders.length}\n`
-    if (statusIssues > 0)
-      message += `- ${statusIssues} orders with status ≠ "delivered"\n`
-    if (noDateIssues > 0)
-      message += `- ${noDateIssues} orders without deliveryDate\n`
-    if (dateRangeIssues > 0)
-      message += `- ${dateRangeIssues} orders outside date range\n`
-    message += `\nCheck console for detailed filtering logs.`
-
-    alert(message)
-    return
+    throw new Error("No delivered orders were found for the selected delivery dates")
   }
-
-  // Group orders by delivery date
   const groupedOrders = groupOrdersByDeliveryDate(orders)
 
-  groupedOrders.forEach((ordersForDate, deliveryDate) => {
-    console.log(`  - ${deliveryDate}: ${ordersForDate.length} orders`)
-  })
-
   const workbook = new ExcelJS.Workbook()
-  let grandTotalRevenue = 0
 
   // Create a worksheet for each delivery date
   groupedOrders.forEach((ordersForDate, deliveryDate) => {
-    const dateRevenue = createWorksheetForDate(
+    createWorksheetForDate(
       workbook,
       deliveryDate,
       ordersForDate,
       products,
-      currentDate
     )
-    grandTotalRevenue += dateRevenue
   })
 
   // Format dates for filename

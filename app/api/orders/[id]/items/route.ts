@@ -106,6 +106,7 @@ export async function PUT(
     productId: string
     quantity: number
     price: number
+    baseUnitPrice: number
     weight: number | null
     unit: string | null
   }> = []
@@ -131,6 +132,7 @@ export async function PUT(
       productId: item.productId,
       quantity: item.quantity,
       price,
+      baseUnitPrice: basePrice,
       weight: variant?.weight ?? null,
       unit: variant?.unit ?? null,
     })
@@ -218,6 +220,7 @@ export async function PUT(
             productId: item.productId,
             quantity: item.quantity,
             price: item.price,
+            baseUnitPrice: item.baseUnitPrice,
             weight: item.weight,
             unit: item.unit,
             quantityTotal: String(

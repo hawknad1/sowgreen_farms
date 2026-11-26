@@ -842,11 +842,13 @@ type CartState = {
   addToCart: (item: CartItem) => void
   updateCartItem: (variantId: string, quantity: number) => void
   removeFromCart: (variantId: string) => void
-  clearCart: () => void
+  clearCart: () => Promise<void> | void
+  removePurchasedItems: (items: readonly Pick<CartItem, "variantId" | "quantity">[]) => Promise<void> | void
   cartProducts: Record<string, Product>
   setCartProducts: (products: Record<string, Product>) => void
   updateCartTotals: () => void
   refreshCartPrices: (taxRate: number) => void
+  syncCart: () => void
 }
 
 type DispatchRidersStore = {
@@ -969,127 +971,191 @@ export const useCheckoutStore = create<CheckoutStore>()(
   )
 )
 
-export const useCartStore = create<CartState>()(
-  persist(
-    (set, get) => ({
-      selectedVariant: null as Variant | null,
-      quantity: 1,
-      cart: [] as CartItem[],
-      cartTotal: 0,
-      cartItemCount: 0,
-      cartProducts: {} as Record<string, Product>,
-      setSelectedVariant: (variant) => set({ selectedVariant: variant }),
-      setQuantity: (quantity) => set({ quantity }),
-      addToCart: (item) => {
-        set((state) => {
-          const existingItem = state.cart.find(
-            (i) => i.variantId === item.variantId
-          )
-          if (existingItem) {
-            return {
-              cart: state.cart.map((i) =>
-                i.variantId === item.variantId
-                  ? { ...i, quantity: i.quantity + item.quantity }
-                  : i
-              ),
-            }
-          }
-          return { cart: [...state.cart, item] }
-        })
-        get().updateCartTotals()
-      },
-      updateCartItem: (variantId, quantity) => {
-        set((state) => ({
-          cart: state.cart
-            .map((item) =>
-              item.variantId === variantId
-                ? { ...item, quantity: Math.max(0, item.quantity + quantity) }
-                : item
-            )
-            .filter((item) => item.quantity > 0),
-        }))
-        get().updateCartTotals()
-      },
-      removeFromCart: (variantId) => {
-        set((state) => ({
-          cart: state.cart.filter((item) => item.variantId !== variantId),
-        }))
-        get().updateCartTotals()
-      },
-      clearCart: () => set({ cart: [], cartTotal: 0, cartItemCount: 0 }),
-      setCartProducts: (products) => {
-        set((state) => ({
-          cartProducts: { ...state.cartProducts, ...products },
-        }))
-      },
-      updateCartTotals: () => {
-        const { cart } = get()
-        const cartTotal = cart.reduce(
-          (acc, item) => acc + item.price * item.quantity,
-          0
-        )
-        const cartItemCount = cart.reduce((acc, item) => acc + item.quantity, 0)
-        set({ cartTotal, cartItemCount })
-      },
-      refreshCartPrices: (taxRate) => {
-        const applyRate = (price: number) =>
-          Math.round((price * (1 + taxRate) + Number.EPSILON) * 100) / 100
+export const CART_STORAGE_KEY = "cart-storage"
 
-        set((state) => ({
-          cart: state.cart.map((item) => {
-            const selectedVariant = item.product.variants?.find(
-              (variant) => variant.id === item.variantId
-            )
-            const selectedBasePrice =
-              selectedVariant?.originalDiscountedPrice ??
-              selectedVariant?.originalPrice ??
-              item.product.originalPrice
+type StoredCart = Pick<CartState, "cart" | "cartProducts">
 
-            if (typeof selectedBasePrice !== "number") return item
+function getCartTotals(cart: CartItem[]) {
+  return {
+    cartTotal: cart.reduce((total, item) => total + item.price * item.quantity, 0),
+    cartItemCount: cart.reduce((count, item) => count + item.quantity, 0),
+  }
+}
 
-            return {
-              ...item,
-              price: applyRate(selectedBasePrice),
-              product: {
-                ...item.product,
-                price:
-                  typeof item.product.originalPrice === "number"
-                    ? applyRate(item.product.originalPrice)
-                    : item.product.price,
-                variants: (item.product.variants ?? []).map((variant) => ({
-                  ...variant,
-                  price:
-                    typeof variant.originalPrice === "number"
-                      ? applyRate(variant.originalPrice)
-                      : variant.price,
-                  discountedPrice:
-                    typeof variant.originalDiscountedPrice === "number"
-                      ? applyRate(variant.originalDiscountedPrice)
-                      : variant.discountedPrice,
-                })),
-              },
-            }
-          }),
-        }))
-        get().updateCartTotals()
-      },
-    }),
-    {
-      name: "cart-storage",
-      partialize: (state) => ({
-        cart: state.cart,
-        cartProducts: state.cartProducts,
-        cartTotal: state.cartTotal,
-        cartItemCount: state.cartItemCount,
-      }),
-      // FIX: This is the correct and safe way to perform an action after rehydration.
-      // It returns a function that receives the fully hydrated state.
-      onRehydrateStorage: () => (state) => {
-        state?.updateCartTotals()
-      },
+export const useCartStore = create<CartState>()((set, get) => {
+  let storageUnavailable = false
+
+  function readCart(): StoredCart {
+    if (typeof window !== "undefined" && !storageUnavailable) {
+      try {
+        const raw = window.localStorage.getItem(CART_STORAGE_KEY)
+        const state = raw ? JSON.parse(raw)?.state : null
+        return {
+          cart: Array.isArray(state?.cart) ? state.cart : [],
+          cartProducts: state?.cartProducts ?? {},
+        }
+      } catch {
+        storageUnavailable = true
+      }
     }
-  )
-)
+    const { cart, cartProducts } = get()
+    return { cart, cartProducts }
+  }
+
+  function changeCart(update: (current: StoredCart) => StoredCart) {
+    const commit = () => {
+      const current = readCart()
+      const next = update(current)
+      const state = { ...next, ...getCartTotals(next.cart) }
+      if (typeof window !== "undefined" && !storageUnavailable) {
+        try {
+          // Preserve the existing Zustand storage format for saved baskets.
+          const key = CART_STORAGE_KEY
+          const value = JSON.stringify({ state, version: 0 })
+          if (window.localStorage.getItem(key) !== value) {
+            window.localStorage.setItem(key, value)
+          }
+        } catch {
+          storageUnavailable = true
+        }
+      }
+      set(state)
+    }
+
+    const locks = typeof navigator !== "undefined" ? navigator.locks : undefined
+    if (!locks) {
+      commit()
+      return
+    }
+
+    // Serialize read-modify-write operations across tabs.
+    let started = false
+    return locks.request(CART_STORAGE_KEY, () => {
+      started = true
+      commit()
+    }).catch(() => {
+      if (!started) commit()
+    })
+  }
+
+  return {
+    selectedVariant: null as Variant | null,
+    quantity: 1,
+    cart: [] as CartItem[],
+    cartTotal: 0,
+    cartItemCount: 0,
+    cartProducts: {} as Record<string, Product>,
+    setSelectedVariant: (variant) => set({ selectedVariant: variant }),
+    setQuantity: (quantity) => set({ quantity }),
+    addToCart: (item) => {
+      changeCart((state) => {
+        const existingItem = state.cart.find(
+          (i) => i.variantId === item.variantId
+        )
+        if (existingItem) {
+          return {
+            ...state,
+            cart: state.cart.map((i) =>
+              i.variantId === item.variantId
+                ? { ...i, quantity: i.quantity + item.quantity }
+                : i
+            ),
+          }
+        }
+        return { ...state, cart: [...state.cart, item] }
+      })
+    },
+    updateCartItem: (variantId, quantity) => {
+      changeCart((state) => ({
+        ...state,
+        cart: state.cart
+          .map((item) =>
+            item.variantId === variantId
+              ? { ...item, quantity: Math.max(0, item.quantity + quantity) }
+              : item
+          )
+          .filter((item) => item.quantity > 0),
+      }))
+    },
+    removeFromCart: (variantId) => {
+      changeCart((state) => ({
+        ...state,
+        cart: state.cart.filter((item) => item.variantId !== variantId),
+      }))
+    },
+    clearCart: () => changeCart((state) => ({ ...state, cart: [] })),
+    removePurchasedItems: (items) => {
+      const purchasedQuantities = new Map<string, number>()
+      for (const { variantId, quantity } of items) {
+        purchasedQuantities.set(variantId, (purchasedQuantities.get(variantId) ?? 0) + quantity)
+      }
+      return changeCart((state) => ({
+        ...state,
+        cart: state.cart.flatMap((item) => {
+          const purchasedQuantity = purchasedQuantities.get(item.variantId)
+          if (purchasedQuantity === undefined) return [item]
+          const quantity = item.quantity - purchasedQuantity
+          return quantity > 0 ? [{ ...item, quantity }] : []
+        }),
+      }))
+    },
+    setCartProducts: (products) => {
+      changeCart((state) => ({
+        ...state,
+        cartProducts: { ...state.cartProducts, ...products },
+      }))
+    },
+    updateCartTotals: () => {
+      set(getCartTotals(get().cart))
+    },
+    syncCart: () => {
+      const state = readCart()
+      set({ ...state, ...getCartTotals(state.cart) })
+    },
+    refreshCartPrices: (taxRate) => {
+      const applyRate = (price: number) =>
+        Math.round((price * (1 + taxRate) + Number.EPSILON) * 100) / 100
+
+      changeCart((state) => ({
+        ...state,
+        cart: state.cart.map((item) => {
+          const selectedVariant = item.product.variants?.find(
+            (variant) => variant.id === item.variantId
+          )
+          const selectedBasePrice =
+            selectedVariant?.originalDiscountedPrice ??
+            selectedVariant?.originalPrice ??
+            item.product.originalPrice
+
+          if (typeof selectedBasePrice !== "number") return item
+
+          return {
+            ...item,
+            price: applyRate(selectedBasePrice),
+            product: {
+              ...item.product,
+              price:
+                typeof item.product.originalPrice === "number"
+                  ? applyRate(item.product.originalPrice)
+                  : item.product.price,
+              variants: (item.product.variants ?? []).map((variant) => ({
+                ...variant,
+                price:
+                  typeof variant.originalPrice === "number"
+                    ? applyRate(variant.originalPrice)
+                    : variant.price,
+                discountedPrice:
+                  typeof variant.originalDiscountedPrice === "number"
+                    ? applyRate(variant.originalDiscountedPrice)
+                    : variant.discountedPrice,
+              })),
+            },
+          }
+        }),
+      }))
+    },
+  }
+})
 
 export const useCartTotalStore = create<{
   cart: CartItem[]

@@ -1,6 +1,7 @@
 import ExcelJS from "exceljs"
 import { formatDate } from "./formatDate"
 import { useState } from "react"
+import { calendarDay, fetchOrderExport } from "./order-export"
 
 // // Fetch products from the API and extract details
 // async function fetchProducts() {
@@ -291,6 +292,7 @@ interface OrderProduct {
 }
 
 interface Order {
+  exportDay: string
   id: string
   orderNumber: string
   status: string
@@ -368,21 +370,6 @@ const PRODUCT_QUANTITY_CONFIG: Record<
       },
     ],
   },
-}
-
-async function fetchExportData(from: Date, to: Date) {
-  const params = new URLSearchParams({
-    from: from.toISOString(),
-    to: to.toISOString(),
-  })
-  const response = await fetch(`/api/admin/orders/export?${params.toString()}`, {
-    cache: "no-store",
-  })
-  const data = await response.json()
-  if (!response.ok) {
-    throw new Error(data.error || "Failed to prepare the order export")
-  }
-  return data as { products: Product[]; orders: Order[] }
 }
 
 // Parse ISO date string to Date object
@@ -525,10 +512,7 @@ function groupOrdersByCreatedAt(orders: Order[]): Map<string, Order[]> {
   orders.forEach((order) => {
     if (!order.createdAt) return
 
-    const createdDate = parseCreatedAtDate(order.createdAt)
-    if (!createdDate) return
-
-    const dateKey = formatDateForDisplay(createdDate)
+    const dateKey = order.exportDay
 
     if (!grouped.has(dateKey)) {
       grouped.set(dateKey, [])
@@ -932,7 +916,7 @@ export default async function exportConfirmedOrders(from: Date, to: Date) {
     throw new Error("Select a start and end date")
   }
   const currentDate = formatDate(new Date())
-  const { products, orders } = await fetchExportData(from, to)
+  const { products, orders } = await fetchOrderExport<Order>(from, to, "confirmed")
 
   if (orders.length === 0) {
     throw new Error("No confirmed orders were found in the selected date range")
@@ -958,7 +942,7 @@ export default async function exportConfirmedOrders(from: Date, to: Date) {
   })
   const link = document.createElement("a")
   link.href = URL.createObjectURL(blob)
-  link.download = `Confirmed_Orders_${currentDate.replace(/\//g, "-")}.xlsx`
+  link.download = `Confirmed_Orders_${calendarDay(from)}_to_${calendarDay(to)}.xlsx`
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)

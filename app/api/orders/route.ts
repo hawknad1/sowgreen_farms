@@ -1,6 +1,7 @@
 import { requireUser } from "@/lib/api/authz"
 import { parseJsonWithSchema } from "@/lib/api/validation"
 import prisma from "@/lib/prismadb"
+import { Prisma } from "@prisma/client"
 import { NextResponse } from "next/server"
 import { parse } from "date-fns" // Make sure date-fns is installed (npm install date-fns)
 import { z } from "zod"
@@ -328,20 +329,15 @@ export async function POST(req: Request) {
       )
     }
 
-    const orderInclude = {
-      shippingAddress: true,
-      dispatchRider: true,
-      products: { include: { product: true } },
-    } as const
     const existingOrder = await prisma.order.findUnique({
       where: { orderNumber },
-      include: orderInclude,
+      select: { id: true, orderNumber: true, userId: true },
     })
     if (existingOrder) {
       if (existingOrder.userId !== user.id) {
         return NextResponse.json({ error: "Order number already exists" }, { status: 409 })
       }
-      return NextResponse.json(existingOrder, {
+      return NextResponse.json({ id: existingOrder.id, orderNumber: existingOrder.orderNumber }, {
         headers: { "Cache-Control": "no-store, max-age=0" },
       })
     }
@@ -413,13 +409,16 @@ export async function POST(req: Request) {
     const productIds = Array.from(
       new Set<string>(validProducts.map((entry: any) => entry.item.productId))
     )
-    const catalogProducts = await prisma.product.findMany({
-      where: { id: { in: productIds } },
-      include: { variants: true },
-    })
+    const [catalogProducts, activeTaxRate] = await Promise.all([
+      prisma.product.findMany({
+        where: { id: { in: productIds } },
+        include: { variants: true },
+      }),
+      TaxService.getCurrentTaxRate(),
+    ])
     const catalogById = new Map(catalogProducts.map((product) => [product.id, product]))
-    const activeTaxRate = await TaxService.getCurrentTaxRate()
-    const validatedUnitPrices = new Map<string, number>()
+    const reservedQuantities = new Map<string, number>()
+    const orderLines: Prisma.ProductOrderCreateManyOrderInput[] = []
     let validatedSubtotal = 0
 
     for (const entry of validProducts) {
@@ -435,11 +434,19 @@ export async function POST(req: Request) {
       if (Math.abs(serverPrice - entry.item.price) > 0.001) {
         return NextResponse.json({ error: "Product pricing changed; refresh your basket" }, { status: 409 })
       }
-      validatedUnitPrices.set(
-        `${entry.item.productId}:${entry.item.variantId ?? "base"}`,
-        serverPrice
-      )
-      validatedSubtotal += serverPrice * entry.item.quantity
+      const { productId, quantity, weight, unit } = entry.item
+      const lineTotal = TaxService.roundCurrency(serverPrice * quantity)
+      validatedSubtotal += lineTotal
+      reservedQuantities.set(productId, (reservedQuantities.get(productId) ?? 0) + quantity)
+      orderLines.push({
+        productId,
+        quantity,
+        weight,
+        unit,
+        price: serverPrice,
+        baseUnitPrice: basePrice,
+        quantityTotal: String(lineTotal),
+      })
     }
 
     validatedSubtotal = TaxService.roundCurrency(validatedSubtotal)
@@ -541,19 +548,19 @@ export async function POST(req: Request) {
         })
       }
 
-      for (const entry of validProducts) {
+      for (const [productId, quantity] of reservedQuantities) {
         const reserved = await tx.product.updateMany({
           where: {
-            id: entry.item.productId,
-            quantity: { gte: entry.item.quantity },
+            id: productId,
+            quantity: { gte: quantity },
           },
           data: {
-            quantity: { decrement: entry.item.quantity },
-            purchaseCount: { increment: entry.item.quantity },
+            quantity: { decrement: quantity },
+            purchaseCount: { increment: quantity },
           },
         })
         if (reserved.count !== 1) {
-          throw new Error(`INSUFFICIENT_STOCK:${entry.item.productId}`)
+          throw new Error(`INSUFFICIENT_STOCK:${productId}`)
         }
       }
 
@@ -563,6 +570,7 @@ export async function POST(req: Request) {
       })
 
       const shippingAddressRecord = await tx.shippingAddress.create({
+        select: { id: true },
         data: {
           name: shippingAddress.name,
           email: shippingAddress.email,
@@ -578,67 +586,47 @@ export async function POST(req: Request) {
 
       return tx.order.create({
         data: {
-        orderNumber,
-        referenceNumber: referenceNumber ?? "cash-on-delivery",
-        cardType: verifiedPayment?.cardType ?? null,
-        last4Digits: verifiedPayment?.last4Digits ?? null,
-        paymentMode: isCashOnDelivery ? "cash" : verifiedPayment?.channel ?? "Unknown",
-        paymentAction: isCashOnDelivery ? "pending" : "paid",
-        total: validatedSubtotal,
-        subtotal: validatedSubtotal,
-        deliveryFee: validatedDeliveryFee,
-        deliveryDate,
-        specialNotes,
-        updatedOrderTotal: serverAmountDue,
-        remainingAmount: serverAmountDue,
-        userWhatsappOptIn: verifiedWhatsappOptIn,
-        updatedBalance: serverUpdatedBalance,
-        balanceDeducted: appliedCredit,
-        balanceApplied: true,
-        creditAppliedTotal: availableBalance,
-        whatsappOptIn: whatsappOptInBool,
-        user: {
-          connect: { id: user.id },
+          orderNumber,
+          referenceNumber: referenceNumber ?? "cash-on-delivery",
+          cardType: verifiedPayment?.cardType ?? null,
+          last4Digits: verifiedPayment?.last4Digits ?? null,
+          paymentMode: isCashOnDelivery ? "cash" : verifiedPayment?.channel ?? "Unknown",
+          paymentAction: isCashOnDelivery ? "pending" : "paid",
+          total: validatedSubtotal,
+          subtotal: validatedSubtotal,
+          deliveryFee: validatedDeliveryFee,
+          deliveryDate,
+          specialNotes,
+          updatedOrderTotal: serverAmountDue,
+          remainingAmount: serverAmountDue,
+          userWhatsappOptIn: verifiedWhatsappOptIn,
+          updatedBalance: serverUpdatedBalance,
+          balanceDeducted: appliedCredit,
+          balanceApplied: true,
+          creditAppliedTotal: availableBalance,
+          whatsappOptIn: whatsappOptInBool,
+          userId: user.id,
+          shippingAddressId: shippingAddressRecord.id,
+          products: { createMany: { data: orderLines } },
         },
-        shippingAddress: {
-          connect: { id: shippingAddressRecord.id },
-        },
-        products: {
-          create: validProducts.map((productOrder: any) => {
-            const { item } = productOrder
-            return {
-              product: {
-                connect: { id: item.productId },
-              },
-              price: validatedUnitPrices.get(
-                `${item.productId}:${item.variantId ?? "base"}`
-              ),
-              weight: item.weight, // Ensure weight is passed here
-              unit: item.unit,
-              quantity: item.quantity,
-              quantityTotal: String(
-                TaxService.roundCurrency(
-                  (validatedUnitPrices.get(
-                    `${item.productId}:${item.variantId ?? "base"}`
-                  ) ?? 0) * item.quantity
-                )
-              ),
-            }
-          }),
-        },
-      },
-        include: orderInclude,
+        select: { id: true, orderNumber: true },
       })
-    })
+    }, { maxWait: 3_000, timeout: 15_000 })
 
-    // Return the created order with full details
-    return new NextResponse(JSON.stringify(order), {
-      status: 200,
-      headers: {
-        "Content-Type": "application/json",
-      },
+    return NextResponse.json(order, {
+      headers: { "Cache-Control": "no-store, max-age=0" },
     })
   } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      (error.code === "P2028" || error.code === "P2034")
+    ) {
+      console.warn("Checkout transaction interrupted", { code: error.code })
+      return NextResponse.json(
+        { error: "The order could not be saved right now. Retry here to check the same order." },
+        { status: 503 },
+      )
+    }
     console.error("Error creating order:", error)
     if (error instanceof Error && error.message === "BALANCE_CHANGED") {
       return NextResponse.json(

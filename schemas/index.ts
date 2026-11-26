@@ -105,7 +105,7 @@ export const CheckoutSchema = z
       if (!data.pickupOption || data.pickupOption.trim() === "") {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: "Please select a pickup option",
+          message: "Please select a pickup location.",
           path: ["pickupOption"],
         })
       }

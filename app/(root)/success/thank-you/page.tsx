@@ -1,47 +1,41 @@
-"use client"
-
 import Image from "next/image"
 import Link from "next/link"
-import { useEffect, useMemo, useState } from "react"
+import { auth } from "@/auth"
+import prisma from "@/lib/prismadb"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
-import OrderConfirmSkeleton from "@/components/skeletons/OrderConfirmSkeleton"
 import { formatCurrency } from "@/lib/utils"
-import { useOrderDataStore } from "@/store"
 import { CircleCheckBigIcon } from "lucide-react"
 import { OrderInfo } from "./OrderInfo"
 import { ShippingAddress } from "./ShippingAddress"
 
-const ThankYouPage = () => {
-  const ordersData = useOrderDataStore((state) => state.ordersData)
-  const [hasHydrated, setHasHydrated] = useState(
-    useOrderDataStore.persist.hasHydrated(),
-  )
-
-  useEffect(() => {
-    const unsubscribe = useOrderDataStore.persist.onFinishHydration(() => {
-      setHasHydrated(true)
-    })
-    setHasHydrated(useOrderDataStore.persist.hasHydrated())
-    return unsubscribe
-  }, [])
-
-  const deliveryMethodLabel = useMemo(() => {
-    const method = ordersData?.shippingAddress?.deliveryMethod?.trim()
-    if (!method) return "Not specified"
-    if (method.toLowerCase().startsWith("home delivery")) {
-      return ordersData.deliveryDate
-        ? `Home Delivery - ${ordersData.deliveryDate}`
-        : "Home Delivery"
-    }
-    return ordersData.deliveryDate
-      ? `Pick up - ${method} - ${ordersData.deliveryDate}`
-      : `Pick up - ${method}`
-  }, [ordersData])
-
-  if (!hasHydrated) return <OrderConfirmSkeleton />
+export default async function ThankYouPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ order?: string }>
+}) {
+  const { order } = await searchParams
+  const email = (await auth())?.user?.email?.trim()
+  const ordersData = email && typeof order === "string" && /^SG\d{5}[A-Z]\d{2}$/.test(order)
+    ? await prisma.order.findFirst({
+        where: { orderNumber: order, user: { is: { email } } },
+        select: {
+          orderNumber: true, createdAt: true, shippingAddress: true,
+          deliveryDate: true, subtotal: true, total: true, deliveryFee: true,
+          specialNotes: true, updatedOrderTotal: true, balanceDeducted: true,
+          creditAppliedTotal: true,
+          products: {
+            where: { OR: [{ available: true }, { available: null }, { available: { isSet: false } }] },
+            select: {
+              id: true, price: true, weight: true, unit: true, quantity: true,
+              product: { select: { title: true, imageUrl: true, images: true } },
+            },
+          },
+        },
+      })
+    : null
 
   if (!ordersData) {
     return (
@@ -66,16 +60,21 @@ const ThankYouPage = () => {
   const {
     orderNumber,
     shippingAddress,
-    products = [],
-    subtotal = 0,
-    deliveryFee = 0,
+    products,
     specialNotes,
-    updatedOrderTotal = subtotal + deliveryFee,
-    balanceDeducted = 0,
-    creditAppliedTotal = 0,
+    balanceDeducted,
+    creditAppliedTotal,
     createdAt,
   } = ordersData
+  const subtotal = ordersData.subtotal ?? ordersData.total ?? 0
+  const deliveryFee = ordersData.deliveryFee ?? 0
   const grandTotal = subtotal + deliveryFee
+  const updatedOrderTotal = ordersData.updatedOrderTotal ?? grandTotal
+  const method = shippingAddress?.deliveryMethod?.trim()
+  const deliveryMethodLabel = method
+    ? [method.toLowerCase().startsWith("home delivery") ? method : `Pick up - ${method}`, ordersData.deliveryDate]
+        .filter(Boolean).join(" - ")
+    : "Not specified"
 
   return (
     <main className="min-h-screen bg-gray-50 px-4 py-8 sm:px-6 lg:px-8">
@@ -95,8 +94,7 @@ const ThankYouPage = () => {
               </h1>
             </div>
             <p className="mt-3 max-w-lg text-gray-600">
-              Your order #{orderNumber} has been received and is awaiting
-              confirmation.
+              Your order #{orderNumber} has been received.
             </p>
           </div>
         </div>
@@ -106,7 +104,7 @@ const ThankYouPage = () => {
             <Card>
               <CardHeader><CardTitle>Order Information</CardTitle></CardHeader>
               <CardContent>
-                <OrderInfo orderNumber={orderNumber} createdAt={createdAt} />
+                <OrderInfo orderNumber={orderNumber} createdAt={createdAt.toISOString()} />
                 <Separator className="my-4" />
                 <ShippingAddress shippingAddress={shippingAddress} />
                 <Separator className="my-4" />
@@ -143,13 +141,15 @@ const ThankYouPage = () => {
               <div className="mb-6">
                 <h3 className="mb-3 font-medium">Ordered Items ({products.length})</h3>
                 <div className="max-h-80 space-y-4 overflow-y-auto pr-2 custom-scrollbar">
-                  {products.map((order, index) => {
-                    const product = order?.item?.product
-                    const imageUrl = product?.imageUrl || product?.images?.[0]?.url
+                  {products.map((item) => {
+                    const { product } = item
+                    const image = Array.isArray(product?.images) ? product.images[0] : null
+                    const imageUrl = product?.imageUrl ||
+                      (image && typeof image === "object" && "url" in image && typeof image.url === "string" ? image.url : null)
                     const title = product?.title || "Product"
                     return (
                       <div
-                        key={`${order?.item?.productId}-${order?.item?.variantId ?? "base"}-${index}`}
+                        key={item.id}
                         className="flex items-start gap-4"
                       >
                         <div className="relative h-16 w-16 flex-shrink-0 overflow-hidden rounded-md bg-gray-100">
@@ -162,17 +162,17 @@ const ThankYouPage = () => {
                         <div className="min-w-0 flex-1">
                           <h4 className="truncate text-sm font-medium">{title}</h4>
                           <p className="mt-1 text-xs text-gray-500">
-                            {formatCurrency(Number(order?.item?.price) || 0, "GHS")}
-                            {order?.item?.weight ? (
+                            {formatCurrency(item.price ?? 0, "GHS")}
+                            {item.weight ? (
                               <span className="ml-1">
-                                / {order.item.weight < 1 ? order.item.weight * 1000 : order.item.weight}{order.item.unit}
+                                / {item.weight < 1 ? item.weight * 1000 : item.weight}{item.unit}
                               </span>
                             ) : null}
                           </p>
                         </div>
                         <div className="flex flex-col items-end">
-                          <span className="text-sm font-medium">Qty: {order?.item?.quantity ?? order?.quantity ?? 0}</span>
-                          <span className="mt-1 text-sm font-semibold">{formatCurrency(Number(order?.total) || 0, "GHS")}</span>
+                          <span className="text-sm font-medium">Qty: {item.quantity}</span>
+                          <span className="mt-1 text-sm font-semibold">{formatCurrency((item.price ?? 0) * item.quantity, "GHS")}</span>
                         </div>
                       </div>
                     )
@@ -222,5 +222,3 @@ const ThankYouPage = () => {
     </main>
   )
 }
-
-export default ThankYouPage

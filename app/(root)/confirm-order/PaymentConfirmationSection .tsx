@@ -1,7 +1,6 @@
 "use client"
 import { Button } from "@/components/ui/button"
 import { formatCurrency } from "@/lib/utils"
-import { Loader2 } from "lucide-react"
 
 interface PaymentConfirmationSectionProps {
   formattedSubtotal?: string
@@ -10,14 +9,11 @@ interface PaymentConfirmationSectionProps {
   updatedOrderTotal: number
   balance: number | undefined | null
   total: number
-  isConfirming: boolean
+  submissionError: string | null
   router: {
     push: (path: string) => void
   }
-  handlePaystackSuccessAction: (reference: {
-    status: string
-    reference: string
-  }) => Promise<void>
+  onPlaceOrder: () => Promise<void>
 }
 
 // Extracted Payment Confirmation Section for better readability
@@ -28,9 +24,9 @@ const PaymentConfirmationSection = ({
   balance,
   total,
   updatedOrderTotal,
-  isConfirming,
+  submissionError,
   router,
-  handlePaystackSuccessAction,
+  onPlaceOrder,
 }: PaymentConfirmationSectionProps) => {
   const safeBalance = Number.isFinite(balance) ? Number(balance) : 0
 
@@ -110,8 +106,13 @@ const PaymentConfirmationSection = ({
 
       {/* Action Buttons */}
       <div className="flex flex-col gap-3">
+        {submissionError && (
+          <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800">
+            {submissionError}
+          </p>
+        )}
         <Button
-          disabled={isConfirming}
+          type="button"
           onClick={() => router.push("/basket")}
           variant="outline"
           className="w-full border-neutral-200 text-primary hover:bg-primary/5 hover:text-primary/90 h-12 text-base"
@@ -120,24 +121,12 @@ const PaymentConfirmationSection = ({
         </Button>
 
         <Button
-          onClick={() =>
-            handlePaystackSuccessAction({
-              status: "success",
-              reference: "cash-on-delivery",
-            })
-          }
-          disabled={isConfirming}
+          type="button"
+          onClick={onPlaceOrder}
           className="w-full h-12 text-base font-medium"
           variant="sowgreen"
         >
-          {isConfirming ? (
-            <span className="flex items-center justify-center gap-2">
-              <Loader2 className="h-5 w-5 animate-spin" />
-              Processing Order...
-            </span>
-          ) : (
-            "Place Order"
-          )}
+          Place Order
         </Button>
         {/* 
         {remainingAmount > 0 && (

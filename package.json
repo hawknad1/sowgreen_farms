@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint . --quiet",
     "typecheck": "tsc --noEmit --pretty false",
-    "test": "node --test --experimental-strip-types tests/api-route-policy.test.mjs tests/paystack.test.mjs tests/rate-limit.test.mjs tests/deduct-balance.test.mjs tests/order-balance.test.mjs",
+    "test": "node --test --experimental-strip-types tests/api-route-policy.test.mjs tests/paystack.test.mjs tests/rate-limit.test.mjs tests/deduct-balance.test.mjs tests/order-balance.test.mjs tests/order-export.test.mjs",
     "security:audit": "npm audit --omit=dev --audit-level=critical",
     "check": "npm run test && npm run typecheck && npm run lint && npm run security:audit",
     "postinstall": "prisma generate",

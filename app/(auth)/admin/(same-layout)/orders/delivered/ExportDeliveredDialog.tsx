@@ -36,7 +36,7 @@ const ExportDeliveredDialog = () => {
         <DialogHeader>
           <DialogTitle>Export Delivered Orders</DialogTitle>
           <DialogDescription>
-            Download your data within a date range.
+            Select the scheduled delivery dates to include.
           </DialogDescription>
           {/* Default close button (X) is provided by DialogHeader or DialogContent */}
         </DialogHeader>
