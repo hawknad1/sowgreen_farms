@@ -369,6 +369,7 @@ export type Staff = {
   jobTitle?: string
   role?: string
   email?: string
+  newOrderAlerts?: boolean | null
 }
 
 export type Location = {

@@ -26,7 +26,7 @@ export async function PUT(req: Request, props: { params: Promise<{ id: string }>
       )
     }
     const id = params.id
-    const { fullName, jobTitle, email, role, phone } = await req.json()
+    const { fullName, jobTitle, email, role, phone, newOrderAlerts } = await req.json()
 
     if (!fullName || !jobTitle || !phone || !role) {
       return NextResponse.json(
@@ -35,9 +35,13 @@ export async function PUT(req: Request, props: { params: Promise<{ id: string }>
       )
     }
 
+    if (newOrderAlerts !== undefined && typeof newOrderAlerts !== "boolean") {
+      return NextResponse.json({ message: "Invalid order alert preference" }, { status: 400 })
+    }
+
     const updatedStaff = await prisma.staff.update({
       where: { id },
-      data: { fullName, jobTitle, email, role, phone },
+      data: { fullName, jobTitle, email, role, phone, newOrderAlerts },
     })
 
     return NextResponse.json(updatedStaff, { status: 200 })

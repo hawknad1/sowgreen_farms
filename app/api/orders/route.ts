@@ -2,7 +2,7 @@ import { requireUser } from "@/lib/api/authz"
 import { parseJsonWithSchema } from "@/lib/api/validation"
 import prisma from "@/lib/prismadb"
 import { Prisma } from "@prisma/client"
-import { NextResponse } from "next/server"
+import { after, NextResponse } from "next/server"
 import { parse } from "date-fns" // Make sure date-fns is installed (npm install date-fns)
 import { z } from "zod"
 import { paymentMatches, verifyPaystackReference } from "@/lib/paystack"
@@ -612,6 +612,17 @@ export async function POST(req: Request) {
         select: { id: true, orderNumber: true },
       })
     }, { maxWait: 3_000, timeout: 15_000 })
+
+    if (process.env.TWILIO_NEW_ORDER_TEMPLATE_SID?.trim()) {
+      after(async () => {
+        try {
+          const { sendNewOrderAlert } = await import("@/lib/twilio/new-order-alert")
+          await sendNewOrderAlert(order.orderNumber)
+        } catch {
+          console.warn("Could not prepare new-order WhatsApp alert", { orderNumber: order.orderNumber })
+        }
+      })
+    }
 
     return NextResponse.json(order, {
       headers: { "Cache-Control": "no-store, max-age=0" },

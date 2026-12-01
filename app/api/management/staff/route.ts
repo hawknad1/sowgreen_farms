@@ -24,13 +24,16 @@ export async function POST(req: Request) {
     )
   }
 
-  const { fullName, jobTitle, email, role, phone } = await req.json()
+  const { fullName, jobTitle, email, role, phone, newOrderAlerts } = await req.json()
 
   if (!fullName || !jobTitle || !phone || !role) {
     return NextResponse.json(
       { message: '"Gender, First and Last name are required"' },
       { status: 400 }
     )
+  }
+  if (newOrderAlerts !== undefined && typeof newOrderAlerts !== "boolean") {
+    return NextResponse.json({ message: "Invalid order alert preference" }, { status: 400 })
   }
 
   try {
@@ -41,6 +44,7 @@ export async function POST(req: Request) {
         role,
         phone,
         email,
+        newOrderAlerts: newOrderAlerts === true,
       },
     })
     return NextResponse.json(newStaff, { status: 201 })

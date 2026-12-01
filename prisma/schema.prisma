@@ -468,6 +468,7 @@ model Staff {
   jobTitle String
   role     String?
   email    String?
+  newOrderAlerts Boolean?
 }
 
 model Contact {

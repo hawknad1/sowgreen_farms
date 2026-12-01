@@ -17,6 +17,7 @@ import { z } from "zod"
 import { StaffSchema } from "@/schemas"
 import toast from "react-hot-toast"
 import { jobTitle, staffRole } from "@/constants"
+import StaffOrderAlertsField from "./StaffOrderAlertsField"
 import {
   Select,
   SelectContent,
@@ -45,6 +46,7 @@ const StaffForm = () => {
       phone: "",
       role: "",
       email: "",
+      newOrderAlerts: false,
     },
   })
 
@@ -228,6 +230,7 @@ const StaffForm = () => {
           />
         </div>
 
+        <StaffOrderAlertsField />
         {/* Submit Button */}
         <Button type="submit" disabled={isSaving} className="w-full">
           {isSaving ? (

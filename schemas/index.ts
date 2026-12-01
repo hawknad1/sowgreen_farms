@@ -419,8 +419,9 @@ export const StaffSchema = z.object({
   fullName: z.string().min(1, { message: "Name is required!" }),
   jobTitle: z.string().min(1, { message: "Job Title is required!" }),
   role: z.string().min(1, { message: "Role is required!" }),
-  email: z.string().email().optional(),
+  email: z.string().email().or(z.literal("")).optional(),
   phone: z.string().regex(phoneRegex, "Invalid Number!"),
+  newOrderAlerts: z.boolean().optional(),
 })
 
 export const EditNotesSchema = z.object({

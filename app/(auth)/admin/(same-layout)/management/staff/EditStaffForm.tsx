@@ -24,7 +24,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { jobTitle, staffRole } from "@/constants"
-import { useSession } from "next-auth/react"
+import toast from "react-hot-toast"
+import StaffOrderAlertsField from "./StaffOrderAlertsField"
 
 interface Props {
   staff?: Staff
@@ -32,17 +33,14 @@ interface Props {
 
 const EditStaffForm = ({ staff }: Props) => {
   const [isSaving, setIsSaving] = useState(false)
-  const { data: session } = useSession()
-  const user = session?.user
-
   const form = useForm<z.infer<typeof StaffSchema>>({
     resolver: zodResolver(StaffSchema),
-    defaultValues: staff,
+    defaultValues: {
+      ...staff,
+      email: staff?.email ?? "",
+      newOrderAlerts: staff?.newOrderAlerts === true,
+    },
   })
-
-  // Get the current role value from the form
-  // const currentRole = form.watch("role")
-  const currentRole = user?.role
 
   const onSubmit = async (values: z.infer<typeof StaffSchema>) => {
     setIsSaving(true)
@@ -54,12 +52,13 @@ const EditStaffForm = ({ staff }: Props) => {
       })
 
       if (!res.ok) {
-        throw new Error("Couldnt update staff")
+        const body = await res.json().catch(() => ({}))
+        throw new Error(body.message ?? "Could not update staff")
       }
 
       window.location.reload()
     } catch (error) {
-      console.log(error)
+      toast.error(error instanceof Error ? error.message : "Could not update staff")
     } finally {
       setIsSaving(false)
     }
@@ -127,7 +126,6 @@ const EditStaffForm = ({ staff }: Props) => {
                 <Select
                   onValueChange={(value) => field.onChange(value)}
                   defaultValue={field.value}
-                  disabled={currentRole !== "manager"}
                 >
                   <SelectTrigger>
                     <SelectValue placeholder="Select role" />
@@ -160,6 +158,12 @@ const EditStaffForm = ({ staff }: Props) => {
                     placeholder="Enter phone number"
                     aria-label="Phone"
                     {...field}
+                    onChange={(event) => {
+                      if (event.target.value !== field.value) {
+                        form.setValue("newOrderAlerts", false, { shouldDirty: true })
+                      }
+                      field.onChange(event)
+                    }}
                   />
                 </FormControl>
                 <FormMessage />
@@ -186,6 +190,7 @@ const EditStaffForm = ({ staff }: Props) => {
           />
         </div>
 
+        <StaffOrderAlertsField />
         {/* Submit Button */}
         <Button type="submit" disabled={isSaving} className="w-full">
           {isSaving ? (
