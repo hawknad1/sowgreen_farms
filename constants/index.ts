@@ -368,6 +368,7 @@ export const sidebarLinks = {
         {
           title: "Tax & Pricing",
           url: "/admin/management/tax-rates",
+          supervisorOnly: true,
         },
       ],
     },

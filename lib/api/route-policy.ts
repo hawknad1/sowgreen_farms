@@ -50,7 +50,7 @@ export const API_ROUTE_POLICIES: ApiRoutePolicy[] = [
   // Admin/supervisor endpoints
   { pattern: /^\/api\/admin\/customers\/[^/]+\/balance$/, methods: ["POST"], access: "role", roles: ["admin", "supervisor"], rateProfile: "strict" },
   { pattern: /^\/api\/admin\/.*$/, methods: METHOD_ALL, access: "role", roles: ["admin", "supervisor"], rateProfile: "medium" },
-  { pattern: /^\/api\/zoro\/service-charge(?:\/[^/]+)?$/, methods: METHOD_ALL, access: "role", roles: ["admin", "supervisor"], rateProfile: "strict" },
+  { pattern: /^\/api\/zoro\/service-charge(?:\/[^/]+)?$/, methods: METHOD_ALL, access: "role", roles: ["supervisor"], rateProfile: "strict" },
   { pattern: /^\/api\/management\/staff$/, methods: METHOD_ALL, access: "role", roles: ["admin", "supervisor"], rateProfile: "medium" },
   { pattern: /^\/api\/management\/staff\/[^/]+$/, methods: METHOD_ALL, access: "role", roles: ["admin", "supervisor"], rateProfile: "medium" },
   { pattern: /^\/api\/management\/partners$/, methods: METHOD_ALL, access: "role", roles: ["admin", "supervisor"], rateProfile: "medium" },

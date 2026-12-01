@@ -117,8 +117,7 @@ export async function DELETE(req: Request, props: { params: Promise<{ id: string
       where: { email: session.user?.email },
     })
 
-    if (user?.role !== "admin") {
-      // Add this if you want admin-only access
+    if (user?.role !== "admin" && user?.role !== "supervisor") {
       return NextResponse.json(
         { error: "Forbidden - You don't have permission" },
         { status: 403 }

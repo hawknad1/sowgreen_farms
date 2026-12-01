@@ -5,7 +5,7 @@ const ExportProeuctList = () => {
   const handleExport = async () => {
     try {
       // Fetch products from your API endpoint
-      const response = await fetch("/api/products")
+      const response = await fetch("/api/products?view=inventory")
       if (!response.ok) {
         throw new Error("Failed to fetch products")
       }

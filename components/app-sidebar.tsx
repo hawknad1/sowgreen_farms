@@ -13,7 +13,6 @@ import {
 } from "@/components/ui/sidebar"
 import { NavMain } from "./nav-main"
 import { NavSecondary } from "./nav-secondary"
-import { sidebarLinks } from "@/constants"
 import { useRouter } from "next/navigation"
 import { NavUser } from "./nav-user"
 import { useSession } from "next-auth/react"
@@ -80,7 +79,9 @@ import { Send } from "lucide-react"
 //   )
 // }
 
-export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
+export function AppSidebar({ navigation, ...props }: React.ComponentProps<typeof Sidebar> & {
+  navigation: React.ComponentProps<typeof NavMain>["items"]
+}) {
   const router = useRouter()
   const { data: session } = useSession()
   const user = session?.user
@@ -130,7 +131,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        <NavMain items={sidebarLinks.navMain} />
+        <NavMain items={navigation} />
         {/* Pass the dynamically created navSecondary items */}
         <NavSecondary items={navSecondaryItems} className="mt-auto" />
       </SidebarContent>

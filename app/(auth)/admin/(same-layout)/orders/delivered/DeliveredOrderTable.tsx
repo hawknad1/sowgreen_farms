@@ -23,17 +23,14 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Order } from "@/types"
-import { confirmedColumns } from "../confirmed/confirmedColumns"
 import { columns } from "./columns"
-import DataSkeletons from "@/components/skeletons/DataSkeletons"
 import ExportDeliveredDialog from "./ExportDeliveredDialog"
 
 interface OrdersProps {
-  loading: boolean
   order: Order[]
 }
 
-const DeliveredOrderTable = ({ order, loading }: OrdersProps) => {
+const DeliveredOrderTable = ({ order }: OrdersProps) => {
   const [sorting, setSorting] = React.useState<SortingState>([])
   const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
     []
@@ -44,14 +41,8 @@ const DeliveredOrderTable = ({ order, loading }: OrdersProps) => {
     Record<string, boolean>
   >({})
 
-  // Filter orders to only include those with status "confirmed"
-  const confirmedOrders = React.useMemo(
-    () => order.filter((o) => o.status === "delivered"),
-    [order]
-  )
-
   const table = useReactTable({
-    data: confirmedOrders, // Use the filtered data here
+    data: order,
     columns,
     onSortingChange: setSorting,
     onColumnFiltersChange: setColumnFilters,
@@ -185,13 +176,7 @@ const DeliveredOrderTable = ({ order, loading }: OrdersProps) => {
             ))}
           </TableHeader>
           <TableBody>
-            {loading ? (
-              <TableRow>
-                <TableCell colSpan={confirmedColumns.length} className="h-14">
-                  <DataSkeletons />
-                </TableCell>
-              </TableRow>
-            ) : table.getRowModel().rows.length ? (
+            {table.getRowModel().rows.length ? (
               table.getRowModel().rows.map((row) => (
                 <TableRow
                   key={row.id}
@@ -210,7 +195,7 @@ const DeliveredOrderTable = ({ order, loading }: OrdersProps) => {
             ) : (
               <TableRow>
                 <TableCell
-                  colSpan={confirmedColumns.length}
+                  colSpan={columns.length}
                   className="h-24 text-center"
                 >
                   No results.

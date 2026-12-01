@@ -49,7 +49,7 @@ const SideMenu = () => {
   if (!user) return null // Avoid rendering if user is not available.
 
   const links: MenuItem[] =
-    user.role === "admin"
+    user.role === "admin" || user.role === "supervisor"
       ? getAdminSideMenuLinks(activeUser?.user?.balance || 0)
       : getSideMenuLinks(activeUser?.user?.balance || 0)
 

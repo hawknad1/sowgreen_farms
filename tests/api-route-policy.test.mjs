@@ -64,7 +64,7 @@ test("customer balance adjustments require staff role and strict rate limiting",
   assert.equal(policy.rateProfile, "strict")
 })
 
-test("tax administration requires an allowed staff role", () => {
+test("tax administration is supervisor-only and storefront tax reads stay public", () => {
   for (const [pathname, method] of [
     ["/api/zoro/service-charge", "GET"],
     ["/api/zoro/service-charge", "POST"],
@@ -73,9 +73,10 @@ test("tax administration requires an allowed staff role", () => {
   ]) {
     const policy = resolveApiPolicy(pathname, method)
     assert.equal(policy.access, "role")
-    assert.deepEqual(policy.roles, ["admin", "supervisor"])
+    assert.deepEqual(policy.roles, ["supervisor"])
     assert.equal(policy.rateProfile, "strict")
   }
+  assert.equal(resolveApiPolicy("/api/tax-rate", "GET").access, "public")
 })
 
 test("internal diagnostics and bulk deletion are never public", () => {

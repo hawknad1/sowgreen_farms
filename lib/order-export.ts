@@ -55,9 +55,7 @@ export async function fetchOrderExport<T>(
   return data as { products: { id: string; title: string }[]; orders: T[] }
 }
 
-export function cashMerchandiseSplit(paymentMode: string | null, lines: ExportLine[]) {
-  if (paymentMode?.trim().toLowerCase() !== "cash") return [null, null] as const
-
+export function deliveredOrderSplit(lines: ExportLine[], deliveryFee: number) {
   let commission = 0
   let proceeds = 0
   for (const line of lines) {
@@ -74,5 +72,6 @@ export function cashMerchandiseSplit(paymentMode: string | null, lines: ExportLi
     commission += (gross - base) * line.quantity
     proceeds += base * line.quantity
   }
-  return [commission / 100, proceeds / 100] as const
+  // Delivery belongs to Sowgreen. Commission is the merchandise markup only.
+  return [commission / 100, (proceeds + Math.round(deliveryFee * 100)) / 100] as const
 }

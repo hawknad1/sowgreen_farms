@@ -1,4 +1,5 @@
 import { auth } from "@/auth"
+import { requireRole } from "@/lib/api/authz"
 import { parseJsonWithSchema } from "@/lib/api/validation"
 import {
   isDatabaseUnavailable,
@@ -297,6 +298,11 @@ export async function POST(req: NextRequest) {
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url)
+    const inventoryView = searchParams.get("view") === "inventory"
+    if (inventoryView) {
+      const access = await requireRole(["admin", "supervisor"])
+      if (!access.ok) return access.response
+    }
     const sort = searchParams.get("sort")
     const category = searchParams.get("category")
     const collection = searchParams.get("collection")
@@ -377,18 +383,17 @@ export async function GET(req: NextRequest) {
       })),
     }))
 
-    // ✅ NEW: Apply tax to the serialized products
-    // const productsWithTax = applyTaxToProducts(
-    //   serializedProducts as unknown as Product[]
-    // )
+    if (inventoryView) {
+      return NextResponse.json(serializedProducts, {
+        headers: { "Cache-Control": "private, no-store" },
+      })
+    }
 
     const productsWithTax = await TaxService.applyTaxToProducts(
       serializedProducts as unknown as Product[]
     )
 
-    // This returns a raw array with tax applied, keeping your /products page happy
     return NextResponse.json(productsWithTax, { status: 200 })
-    // This returns a raw array, keeping your /products page happy
   } catch (error) {
     logDatabaseFailure("Products query", error)
     const unavailable = isDatabaseUnavailable(error)

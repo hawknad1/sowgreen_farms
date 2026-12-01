@@ -32,7 +32,7 @@ import { Product } from "@/types"
 import { ImagePlus } from "lucide-react"
 
 interface AddImageProps {
-  product: Product
+  product: Pick<Product, "slug">
 }
 
 const AddImage = ({ product }: AddImageProps) => {

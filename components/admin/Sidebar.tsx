@@ -21,15 +21,20 @@ import { useSession } from "next-auth/react"
 
 interface SidebarProps {
   children?: React.ReactNode
+  canManageTax: boolean
 }
 
-const Sidebar = ({ children }: SidebarProps) => {
+const Sidebar = ({ children, canManageTax }: SidebarProps) => {
   const pathname = usePathname()
   const { data: session } = useSession()
   const user = session?.user
 
   // Find active main and sub-navigation items
-  const { activeMain, activeSub } = getActiveNav(pathname)
+  const navigation = sidebarLinks.navMain.map((item) => ({
+    ...item,
+    items: item.items?.filter((subItem) => canManageTax || !subItem.supervisorOnly),
+  }))
+  const { activeMain, activeSub } = getActiveNav(pathname, navigation)
 
   const fullName = user?.name
   const firstName = fullName?.split(" ")[0] // Get the first name
@@ -38,7 +43,7 @@ const Sidebar = ({ children }: SidebarProps) => {
 
   return (
     <SidebarProvider>
-      <AppSidebar />
+      <AppSidebar navigation={navigation} />
       <SidebarInset className="h-screen overflow-hidden">
         {/* Sticky Header */}
         <header className="sticky top-0 z-10 flex h-16 items-center justify-between w-full px-4  bg-white shadow-sm">
@@ -88,11 +93,14 @@ const Sidebar = ({ children }: SidebarProps) => {
 }
 
 // Helper function to find the active navigation item
-const getActiveNav = (pathname: string) => {
-  let activeMain: { title: string; url: string; items?: any[] } | null = null
+const getActiveNav = (
+  pathname: string,
+  navigation: React.ComponentProps<typeof AppSidebar>["navigation"],
+) => {
+  let activeMain: (typeof navigation)[number] | null = null
   let activeSub: { title: string; url: string } | null = null
 
-  for (const mainItem of sidebarLinks.navMain) {
+  for (const mainItem of navigation) {
     // Check if the main item is active
     if (
       pathname === mainItem.url ||

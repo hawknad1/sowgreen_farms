@@ -150,7 +150,7 @@ export async function exportProducts(products: Product[]) {
         // description: product.description,
         weight: "-",
         unit: "-",
-        price: product.variants.map((p) => p.price) || "-",
+        price: product.price ?? "-",
         isInStock: product.isInStock,
         quantity: product.quantity,
       })

@@ -3,6 +3,7 @@ import React, { useState } from "react"
 import {
   Dialog,
   DialogContent,
+  DialogClose,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -16,7 +17,7 @@ import { Product } from "@/types"
 import { Trash2 } from "lucide-react"
 
 interface Props {
-  product: Product
+  product: Pick<Product, "slug" | "title">
   children?: React.ReactNode
   className?: string
 }
@@ -74,13 +75,9 @@ const DeleteProductDialog = ({ product, children, className }: Props) => {
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="flex flex-col gap-y-3 md:inline-flex">
-          <Button
-            variant="outline"
-            disabled={isDeleting}
-            onClick={() => router.back()} // Close the dialog without action
-          >
-            Cancel
-          </Button>
+          <DialogClose asChild>
+            <Button variant="outline" disabled={isDeleting}>Cancel</Button>
+          </DialogClose>
           <Button
             variant="destructive"
             onClick={handleDelete} // Removed passing product.id, as it's handled internally

@@ -40,7 +40,7 @@ import { isDatabaseUnavailable, logDatabaseFailure } from "@/lib/api/database-er
 
 export async function GET() {
   try {
-    const roleResult = await requireRole(["admin", "supervisor"])
+    const roleResult = await requireRole(["supervisor"])
     if (!roleResult.ok) return roleResult.response
 
     const taxRates = await prisma.taxRate.findMany({
@@ -68,7 +68,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const roleResult = await requireRole(["admin", "supervisor"])
+    const roleResult = await requireRole(["supervisor"])
     if (!roleResult.ok) return roleResult.response
 
     const parsed = await parseJsonWithSchema(request, taxRateSchema)

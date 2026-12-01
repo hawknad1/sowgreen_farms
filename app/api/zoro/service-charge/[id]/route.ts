@@ -9,7 +9,7 @@ import { isDatabaseUnavailable, logDatabaseFailure } from "@/lib/api/database-er
 export async function PUT(request: NextRequest, props: { params: Promise<{ id: string }> }) {
   const params = await props.params
   try {
-    const roleResult = await requireRole(["admin", "supervisor"])
+    const roleResult = await requireRole(["supervisor"])
     if (!roleResult.ok) return roleResult.response
 
     const parsed = await parseJsonWithSchema(request, taxRateSchema)
@@ -57,7 +57,7 @@ export async function PUT(request: NextRequest, props: { params: Promise<{ id: s
 export async function DELETE(request: NextRequest, props: { params: Promise<{ id: string }> }) {
   const params = await props.params
   try {
-    const roleResult = await requireRole(["admin", "supervisor"])
+    const roleResult = await requireRole(["supervisor"])
     if (!roleResult.ok) return roleResult.response
 
     await prisma.taxRate.delete({

@@ -45,7 +45,7 @@ interface ProductHistoryData {
 }
 
 interface ProductHistoryProps {
-  product: Product
+  product: Pick<Product, "slug">
 }
 
 const ProductHistory = ({ product }: ProductHistoryProps) => {
@@ -58,26 +58,31 @@ const ProductHistory = ({ product }: ProductHistoryProps) => {
   const productSlug = product?.slug
 
   useEffect(() => {
+    const controller = new AbortController()
     async function fetchProductHistory() {
       try {
         setLoading(true)
-        const res = await fetch(`/api/products/${productSlug}/history`)
+        setError(null)
+        const res = await fetch(`/api/products/${encodeURIComponent(productSlug)}/history`, {
+          signal: controller.signal,
+        })
 
         if (!res.ok) throw new Error("Failed to fetch product history")
 
         const data = await res.json()
-        setHistoryData(data)
+        if (!controller.signal.aborted) setHistoryData(data)
       } catch (err) {
-        setError(err instanceof Error ? err.message : "An error occurred")
+        if (!controller.signal.aborted) {
+          setError(err instanceof Error ? err.message : "An error occurred")
+        }
       } finally {
-        setLoading(false)
+        if (!controller.signal.aborted) setLoading(false)
       }
     }
 
-    fetchProductHistory()
+    void fetchProductHistory()
+    return () => controller.abort()
   }, [productSlug])
-
-  console.log(historyData, "historyData")
 
   const formatCurrency = (amount: number | null, currency: string = "GHS") => {
     if (amount === null || amount === undefined) return "N/A"

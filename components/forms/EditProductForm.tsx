@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/select"
 import { Category, Product } from "@/types"
 import { useRouter } from "next/navigation"
+import type { AdminProduct } from "@/types/admin-product"
 import { units } from "@/constants"
 import { useEffect, useState } from "react"
 import { EditProductAdminSchema } from "@/schemas"
@@ -34,7 +35,8 @@ import { PartnerType } from "@/app/(auth)/admin/(same-layout)/management/partner
 import { revalidatePath } from "next/cache"
 
 interface ProductProps {
-  product: Product
+  product: AdminProduct
+  onSaved?: () => void
 }
 
 // const EditProductForm = ({ product }: ProductProps) => {
@@ -486,7 +488,7 @@ interface ProductProps {
 
 // components/forms/EditProductForm.tsx
 
-const EditProductForm = ({ product }: ProductProps) => {
+const EditProductForm = ({ product, onSaved }: ProductProps) => {
   const [isLoading, setIsLoading] = useState(false)
   const [categories, setCategories] = useState<Category[]>([])
   const [partners, setPartners] = useState<PartnerType[]>([])
@@ -573,7 +575,8 @@ const EditProductForm = ({ product }: ProductProps) => {
       if (!res.ok) throw new Error("Failed to update product")
 
       toast.success("Product updated successfully!")
-      router.push(`/admin/products/${product.slug}`)
+      onSaved?.()
+      router.refresh()
     } catch (error) {
       console.error("Error updating product:", error)
       toast.error("Error updating product.")

@@ -26,9 +26,8 @@ export async function GET(req: Request, props: { params: Promise<{ id: string }>
       return NextResponse.json({ error: "User not found" }, { status: 404 })
     }
 
-    // If the current user is not an admin AND is trying to access another user's data
-    if (existingUser.role !== "admin" && existingUser.email !== userEmail) {
-      // Add this if you want admin-only access
+    const isDashboardStaff = existingUser.role === "admin" || existingUser.role === "supervisor"
+    if (!isDashboardStaff && existingUser.email !== userEmail) {
       return NextResponse.json(
         { error: "Forbidden - You don't have permission" },
         { status: 403 }

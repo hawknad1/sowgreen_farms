@@ -37,7 +37,7 @@ export default async function RootLayout({
   }
 
   return (
-    <Sidebar>
+    <Sidebar canManageTax={actor.role === "supervisor"}>
       <div className={jost.className}>{children}</div>
       <Toaster />
     </Sidebar>

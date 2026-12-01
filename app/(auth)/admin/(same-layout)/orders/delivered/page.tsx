@@ -1,41 +1,50 @@
 "use client"
-import { Order } from "@/types"
-import React, { useEffect, useState } from "react"
-import dynamic from "next/dynamic"
 
-const DeliveredOrderTable = dynamic(() => import("./DeliveredOrderTable"), {
-  ssr: false,
-  loading: () => <div className="p-6">Loading delivered orders…</div>,
-})
+import { useEffect, useState } from "react"
+import { Button } from "@/components/ui/button"
+import type { Order } from "@/types"
+import DeliveredOrderTable from "./DeliveredOrderTable"
+import DeliveredOrdersLoading from "./loading"
 
-const DeliveredPage = () => {
-  const [order, setOrder] = useState<Order[]>([])
-  const [loading, setLoading] = useState(true)
+export default function DeliveredPage() {
+  const [orders, setOrders] = useState<Order[] | null>(null)
+  const [hasError, setHasError] = useState(false)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
-    async function getOrderDetail() {
-      try {
-        const res = await fetch(`/api/orders`, {
-          method: "GET",
-          cache: "no-store",
-        })
+    const controller = new AbortController()
 
-        if (res.ok) {
-          const orderDetail = await res.json()
-          setOrder(orderDetail)
-          setLoading(false)
-        }
-      } catch (error) {
-        console.log(error)
+    async function loadOrders() {
+      try {
+        const response = await fetch("/api/orders?status=delivered", {
+          cache: "no-store",
+          signal: controller.signal,
+        })
+        if (!response.ok) throw new Error("Unable to load delivered orders")
+        const data: Order[] = await response.json()
+        if (!controller.signal.aborted) setOrders(data)
+      } catch {
+        if (!controller.signal.aborted) setHasError(true)
       }
     }
-    getOrderDetail()
-  }, [])
-  return (
-    <div>
-      <DeliveredOrderTable order={order} loading={loading} />
-    </div>
-  )
-}
 
-export default DeliveredPage
+    void loadOrders()
+    return () => controller.abort()
+  }, [attempt])
+
+  if (hasError) {
+    return (
+      <div className="space-y-3 p-6">
+        <p role="alert">Could not load delivered orders.</p>
+        <Button variant="outline" onClick={() => {
+          setHasError(false)
+          setAttempt((value) => value + 1)
+        }}>
+          Retry
+        </Button>
+      </div>
+    )
+  }
+
+  return orders ? <DeliveredOrderTable order={orders} /> : <DeliveredOrdersLoading />
+}

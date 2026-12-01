@@ -1,4 +1,4 @@
-import { cashMerchandiseSplit, fetchOrderExport } from "@/lib/order-export"
+import { deliveredOrderSplit, fetchOrderExport } from "@/lib/order-export"
 import ExcelJS from "exceljs"
 
 // // Fetch products from the API and extract details
@@ -438,7 +438,7 @@ const PRODUCT_QUANTITY_CONFIG: Record<
 function getUnitsPerPack(
   productTitle: string,
   price: number,
-  orderProduct: OrderProduct
+  orderProduct: OrderProduct,
 ): number | null {
   // First, check if the order product has unitsPerPack metadata
   if (orderProduct.unitsPerPack) {
@@ -470,7 +470,7 @@ function getUnitsPerPack(
       matchesKeyword = title.includes("tea") && title.includes("leaf")
     } else {
       matchesKeyword = config.keywords.some((keyword) =>
-        title.includes(keyword.toLowerCase())
+        title.includes(keyword.toLowerCase()),
       )
     }
 
@@ -488,7 +488,7 @@ function getUnitsPerPack(
           matches = matches && price === variant.exactPrice
           if (isLeafTeaOrEgg)
             console.log(
-              `     Price check (exact=${variant.exactPrice}): ${matches}`
+              `     Price check (exact=${variant.exactPrice}): ${matches}`,
             )
         }
         if (variant.priceRange) {
@@ -497,7 +497,7 @@ function getUnitsPerPack(
           matches = matches && priceMatches
           if (isLeafTeaOrEgg)
             console.log(
-              `     Price check (range ${variant.priceRange.min}-${variant.priceRange.max}): ${priceMatches}`
+              `     Price check (range ${variant.priceRange.min}-${variant.priceRange.max}): ${priceMatches}`,
             )
         }
 
@@ -507,7 +507,7 @@ function getUnitsPerPack(
           matches = matches && weightMatches
           if (isLeafTeaOrEgg)
             console.log(
-              `     Weight check (${variant.weight}): ${weightMatches} (actual: ${weight})`
+              `     Weight check (${variant.weight}): ${weightMatches} (actual: ${weight})`,
             )
         }
 
@@ -517,14 +517,14 @@ function getUnitsPerPack(
           matches = matches && unitMatches
           if (isLeafTeaOrEgg)
             console.log(
-              `     Unit check (${variant.unit}): ${unitMatches} (actual: ${unit})`
+              `     Unit check (${variant.unit}): ${unitMatches} (actual: ${unit})`,
             )
         }
 
         if (matches) {
           if (isLeafTeaOrEgg)
             console.log(
-              `   ✅ MATCHED! Using unitsPerPack: ${variant.unitsPerPack}`
+              `   ✅ MATCHED! Using unitsPerPack: ${variant.unitsPerPack}`,
             )
           return variant.unitsPerPack
         }
@@ -563,7 +563,9 @@ function groupOrdersByDeliveryDate(orders: Order[]): Map<string, Order[]> {
   })
 
   // Sort by date
-  const sortedEntries = Array.from(grouped.entries()).sort(([a], [b]) => a.localeCompare(b))
+  const sortedEntries = Array.from(grouped.entries()).sort(([a], [b]) =>
+    a.localeCompare(b),
+  )
 
   return new Map(sortedEntries)
 }
@@ -571,10 +573,10 @@ function groupOrdersByDeliveryDate(orders: Order[]): Map<string, Order[]> {
 // Calculate product quantity for an order
 function calculateProductQuantity(
   order: Order,
-  product: Product
+  product: Product,
 ): number | null {
   const orderProducts = order.products.filter(
-    (op) => op.productId === product.id && op.available !== false
+    (op) => op.productId === product.id && op.available !== false,
   )
 
   if (orderProducts.length === 0) return null
@@ -687,7 +689,7 @@ function styleTotalsRow(worksheet: any, products: Product[]) {
       {
         vertical: "middle",
         horizontal: "center",
-      }
+      },
     )
   })
 
@@ -698,7 +700,7 @@ function styleTotalsRow(worksheet: any, products: Product[]) {
 function applyAlternatingColors(
   worksheet: any,
   products: Product[],
-  totalRows: number
+  totalRows: number,
 ) {
   for (let colIndex = 3; colIndex <= products.length + 1; colIndex += 2) {
     for (let rowIndex = 3; rowIndex <= totalRows; rowIndex++) {
@@ -764,7 +766,7 @@ function stylePaymentModes(worksheet: any, products: Product[]) {
         {
           vertical: "middle",
           horizontal: "center",
-        }
+        },
       )
     }
   }
@@ -825,8 +827,8 @@ function createWorksheetForDate(
     "Customer Name",
     "Payment Mode",
     "Action",
-    "Zoroastique Commission Due (GHS)",
-    "Sowgreen Cash Product Proceeds (GHS)",
+    "Zoroastique Commission (GHS)",
+    "Sowgreen Proceeds + Delivery (GHS)",
   ]
   worksheet.addRow(headerRow)
 
@@ -847,22 +849,29 @@ function createWorksheetForDate(
 
     // Calculate quantities for each product (returns null instead of "N/A")
     const orderDetails = products.map((product) =>
-      calculateProductQuantity(order, product)
+      calculateProductQuantity(order, product),
     )
 
     // Use updatedOrderTotal if available, otherwise calculate
     const totalOrderAmount =
       order.updatedOrderTotal ??
-      Math.max(0, (order.total ?? order.subtotal ?? 0) + (order.deliveryFee ?? 0) -
-        (order.creditAppliedTotal ?? 0))
+      Math.max(
+        0,
+        (order.total ?? order.subtotal ?? 0) +
+          (order.deliveryFee ?? 0) -
+          (order.creditAppliedTotal ?? 0),
+      )
     totalRevenue += totalOrderAmount
 
     const paymentMode = order.paymentMode?.toUpperCase() ?? ""
-    const [commission, proceeds] = cashMerchandiseSplit(order.paymentMode, order.products)
+    const [commission, proceeds] = deliveredOrderSplit(
+      order.products,
+      order.deliveryFee ?? 0,
+    )
     if (typeof commission === "number" && typeof proceeds === "number") {
       commissionCents += Math.round(commission * 100)
       proceedsCents += Math.round(proceeds * 100)
-    } else if (commission !== null) {
+    } else {
       needsPricingReview = true
     }
 
@@ -926,14 +935,19 @@ function createWorksheetForDate(
       activeCell: "A3",
     },
   ]
-
 }
 
 // Main export function
 export default async function exportDeliveredSheet(from: Date, to: Date) {
-  const { products, orders } = await fetchOrderExport<Order>(from, to, "delivered")
+  const { products, orders } = await fetchOrderExport<Order>(
+    from,
+    to,
+    "delivered",
+  )
   if (orders.length === 0) {
-    throw new Error("No delivered orders were found for the selected delivery dates")
+    throw new Error(
+      "No delivered orders were found for the selected delivery dates",
+    )
   }
   const groupedOrders = groupOrdersByDeliveryDate(orders)
 
@@ -941,12 +955,7 @@ export default async function exportDeliveredSheet(from: Date, to: Date) {
 
   // Create a worksheet for each delivery date
   groupedOrders.forEach((ordersForDate, deliveryDate) => {
-    createWorksheetForDate(
-      workbook,
-      deliveryDate,
-      ordersForDate,
-      products,
-    )
+    createWorksheetForDate(workbook, deliveryDate, ordersForDate, products)
   })
 
   // Format dates for filename

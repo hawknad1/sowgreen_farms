@@ -1,4 +1,5 @@
 import { auth } from "@/auth"
+import { requireRole } from "@/lib/api/authz"
 import prisma from "@/lib/prismadb"
 import { TaxService } from "@/lib/serviceCharge"
 // import { applyTaxToProduct } from "@/lib/serviceCharge"
@@ -8,6 +9,11 @@ import { NextRequest, NextResponse } from "next/server"
 export async function GET(req: NextRequest, props: { params: Promise<{ slug: string }> }) {
   const params = await props.params
   try {
+    const inventoryView = req.nextUrl.searchParams.get("view") === "inventory"
+    if (inventoryView) {
+      const access = await requireRole(["admin", "supervisor"])
+      if (!access.ok) return access.response
+    }
     const slug = params.slug
     const product = await prisma.product.findUnique({
       where: { slug },
@@ -22,6 +28,12 @@ export async function GET(req: NextRequest, props: { params: Promise<{ slug: str
         { message: "Product not found" },
         { status: 404 }
       )
+    }
+
+    if (inventoryView) {
+      return NextResponse.json(product, {
+        headers: { "Cache-Control": "private, no-store" },
+      })
     }
 
     const productsWithTax = await TaxService.applyTaxToProduct(
@@ -55,8 +67,7 @@ export async function DELETE(req: NextRequest, props: { params: Promise<{ slug: 
       where: { email: session.user?.email },
     })
 
-    if (user?.role !== "admin") {
-      // Add this if you want admin-only access
+    if (user?.role !== "admin" && user?.role !== "supervisor") {
       return NextResponse.json(
         { error: "Forbidden - You don't have permission" },
         { status: 403 }

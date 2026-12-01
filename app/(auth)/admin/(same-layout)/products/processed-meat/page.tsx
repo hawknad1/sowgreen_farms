@@ -9,7 +9,7 @@ const ProcessedMeatPage = () => {
   useEffect(() => {
     async function getProductList() {
       try {
-        const res = await fetch("/api/products", {
+        const res = await fetch("/api/products?view=inventory", {
           method: "GET",
           cache: "no-store",
         })

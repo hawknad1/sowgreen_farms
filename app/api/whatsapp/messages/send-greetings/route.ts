@@ -34,8 +34,7 @@ export async function POST(req: Request) {
       where: { email: session.user?.email },
     })
 
-    if (user?.role !== "admin") {
-      // Add this if you want admin-only access
+    if (user?.role !== "admin" && user?.role !== "supervisor") {
       return NextResponse.json(
         { error: "Forbidden - You don't have permission" },
         { status: 403 }
