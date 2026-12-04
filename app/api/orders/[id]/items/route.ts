@@ -3,6 +3,9 @@ import { parseJsonWithSchema } from "@/lib/api/validation"
 import prisma from "@/lib/prismadb"
 import { TaxService } from "@/lib/serviceCharge"
 import { calculateReservedAmountDue } from "@/lib/order-balance"
+import { MAX_ORDER_LINES, ORDER_LINE_LIMIT_MESSAGE } from "@/lib/order-limits"
+import { applyOrderStockChanges, InsufficientOrderStock, orderStockChanges } from "@/lib/order-stock"
+import { isOrderWriteConflict, nextOrderVersion, OrderWriteConflict } from "@/lib/order-write"
 import { revalidatePath } from "next/cache"
 import { NextResponse } from "next/server"
 import { z } from "zod"
@@ -17,11 +20,8 @@ const schema = z.object({
       }),
     )
     .min(1)
-    .max(100),
+    .max(MAX_ORDER_LINES, ORDER_LINE_LIMIT_MESSAGE),
 })
-
-class OrderEditConflict extends Error {}
-class InsufficientStock extends Error {}
 
 export async function PUT(
   request: Request,
@@ -58,11 +58,12 @@ export async function PUT(
       id: true,
       orderNumber: true,
       status: true,
+      updatedAt: true,
       paymentAction: true,
       deliveryFee: true,
       creditAppliedTotal: true,
       balanceDeducted: true,
-      products: { select: { productId: true, quantity: true } },
+      products: { select: { productId: true, quantity: true, available: true } },
     },
   })
   if (!order) {
@@ -81,7 +82,6 @@ export async function PUT(
     select: {
       id: true,
       price: true,
-      quantity: true,
       variants: {
         select: {
           id: true,
@@ -146,20 +146,13 @@ export async function PUT(
     order.balanceDeducted,
   )
 
-  const existingQuantities = new Map<string, number>()
-  for (const item of order.products) {
-    existingQuantities.set(
-      item.productId,
-      (existingQuantities.get(item.productId) ?? 0) + item.quantity,
-    )
-  }
-  const desiredQuantities = new Map<string, number>()
-  for (const item of validatedItems) {
-    desiredQuantities.set(
-      item.productId,
-      (desiredQuantities.get(item.productId) ?? 0) + item.quantity,
-    )
-  }
+  const stockChanges = orderStockChanges(order.products, validatedItems)
+  const orderLines = validatedItems.map((item) => ({
+    ...item,
+    orderId: order.id,
+    quantityTotal: String(TaxService.roundCurrency(item.price * item.quantity)),
+    available: true,
+  }))
 
   try {
     await prisma.$transaction(async (transaction) => {
@@ -168,77 +161,30 @@ export async function PUT(
           id: order.id,
           userId: actor.id,
           status: "processing",
-          paymentAction: { not: "paid" },
+          updatedAt: order.updatedAt,
         },
         data: {
           total: subtotal,
           subtotal,
           updatedOrderTotal: amountDue,
           remainingAmount: amountDue,
+          updatedAt: nextOrderVersion(order.updatedAt),
         },
       })
-      if (locked.count !== 1) throw new OrderEditConflict()
+      if (locked.count !== 1) throw new OrderWriteConflict()
 
-      const changedProductIds = new Set([
-        ...existingQuantities.keys(),
-        ...desiredQuantities.keys(),
-      ])
-      for (const productId of changedProductIds) {
-        const delta =
-          (desiredQuantities.get(productId) ?? 0) -
-          (existingQuantities.get(productId) ?? 0)
-        if (delta > 0) {
-          const reserved = await transaction.product.updateMany({
-            where: { id: productId, quantity: { gte: delta } },
-            data: {
-              quantity: { decrement: delta },
-              purchaseCount: { increment: delta },
-            },
-          })
-          if (reserved.count !== 1) throw new InsufficientStock()
-        } else if (delta < 0) {
-          await transaction.product.update({
-            where: { id: productId },
-            data: {
-              quantity: { increment: Math.abs(delta) },
-              purchaseCount: { decrement: Math.abs(delta) },
-              isInStock: "in-stock",
-            },
-          })
-        }
-      }
-
-      await transaction.product.updateMany({
-        where: { id: { in: [...changedProductIds] }, quantity: 0 },
-        data: { isInStock: "out-of-stock" },
-      })
+      await applyOrderStockChanges(transaction, stockChanges)
       await transaction.productOrder.deleteMany({ where: { orderId: order.id } })
-      for (const item of validatedItems) {
-        await transaction.productOrder.create({
-          data: {
-            orderId: order.id,
-            productId: item.productId,
-            quantity: item.quantity,
-            price: item.price,
-            baseUnitPrice: item.baseUnitPrice,
-            weight: item.weight,
-            unit: item.unit,
-            quantityTotal: String(
-              TaxService.roundCurrency(item.price * item.quantity),
-            ),
-            available: true,
-          },
-        })
-      }
-    })
+      await transaction.productOrder.createMany({ data: orderLines })
+    }, { maxWait: 3_000, timeout: 15_000 })
   } catch (error) {
-    if (error instanceof OrderEditConflict) {
+    if (isOrderWriteConflict(error)) {
       return NextResponse.json(
         { message: "The order was confirmed or updated while you were editing" },
         { status: 409 },
       )
     }
-    if (error instanceof InsufficientStock) {
+    if (error instanceof InsufficientOrderStock) {
       return NextResponse.json(
         { message: "A selected product no longer has enough stock" },
         { status: 409 },

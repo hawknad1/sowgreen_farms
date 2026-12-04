@@ -34,6 +34,25 @@ type ExportLine = {
   available?: boolean | null
 }
 
+// This predates both the commission pricing rollout and the first stored rate.
+// Use a fixed boundary so edits to tax settings can't change historical reports.
+const PRE_COMMISSION_END = Date.UTC(2025, 10, 7)
+
+export function deliveredExportBasePrice(
+  orderCreatedAt: Date,
+  line: Pick<ExportLine, "baseUnitPrice" | "price"> & { id: string },
+) {
+  if (line.baseUnitPrice != null) return line.baseUnitPrice
+
+  // The MongoDB ObjectId records when the line was created. An older order may
+  // have had items added after commission pricing was introduced.
+  if (!(orderCreatedAt.getTime() < PRE_COMMISSION_END) || !/^[a-f\d]{24}$/i.test(line.id)) {
+    return null
+  }
+  const lineCreatedAt = Number.parseInt(line.id.slice(0, 8), 16) * 1_000
+  return lineCreatedAt < PRE_COMMISSION_END ? line.price : null
+}
+
 export async function fetchOrderExport<T>(
   from: Date,
   to: Date,
@@ -61,14 +80,15 @@ export function deliveredOrderSplit(lines: ExportLine[], deliveryFee: number) {
   for (const line of lines) {
     if (line.available === false || line.quantity === 0) continue
     if (
-      line.price == null || !Number.isFinite(line.price) ||
+      line.price == null || !Number.isFinite(line.price) || line.price < 0 ||
       line.baseUnitPrice == null || !Number.isFinite(line.baseUnitPrice) ||
-      line.baseUnitPrice < 0 || line.price < line.baseUnitPrice
+      line.baseUnitPrice < 0
     ) {
       return ["Review pricing", "Review pricing"] as const
     }
     const base = Math.round(line.baseUnitPrice * 100)
     const gross = Math.round(line.price * 100)
+    if (gross < base) return ["Review pricing", "Review pricing"] as const
     commission += (gross - base) * line.quantity
     proceeds += base * line.quantity
   }

@@ -1,21 +1,8 @@
 import prisma from "@/lib/prismadb"
 import { toSafeTwilioError } from "./safe-error"
-import { createTwilioClient } from "./twilio"
+import { createTwilioClient, whatsappAddress } from "./twilio"
 
 const alertClient = createTwilioClient({ timeout: 8_000, autoRetry: false })
-
-function whatsappAddress(phone: string): string | null {
-  const value = phone.trim().replace(/^whatsapp:/i, "").replace(/[\s()-]/g, "")
-  const international = /^0\d{9}$/.test(value)
-    ? `+233${value.slice(1)}`
-    : value.startsWith("00")
-      ? `+${value.slice(2)}`
-      : /^233\d{9}$/.test(value)
-        ? `+${value}`
-        : value
-
-  return /^\+[1-9]\d{7,14}$/.test(international) ? `whatsapp:${international}` : null
-}
 
 export async function sendNewOrderAlert(orderNumber: string): Promise<void> {
   const contentSid = process.env.TWILIO_NEW_ORDER_TEMPLATE_SID?.trim()

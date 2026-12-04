@@ -1,6 +1,6 @@
 import { requireRole } from "@/lib/api/authz"
 import prisma from "@/lib/prismadb"
-import { deliveryExportDay, parseExportDay } from "@/lib/order-export"
+import { deliveredExportBasePrice, deliveryExportDay, parseExportDay } from "@/lib/order-export"
 import { NextRequest, NextResponse } from "next/server"
 
 const MAX_EXPORT_ORDERS = 5_000
@@ -118,7 +118,9 @@ export async function GET(req: NextRequest) {
         price: line.price,
         available: line.available,
         product: line.product,
-        baseUnitPrice: status === "delivered" ? line.baseUnitPrice ?? null : undefined,
+        baseUnitPrice: status === "delivered"
+          ? deliveredExportBasePrice(order.createdAt, line)
+          : undefined,
       })),
       exportDay: status === "delivered"
         ? deliveryDays.get(order.deliveryDate ?? "")

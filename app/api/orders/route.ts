@@ -7,6 +7,7 @@ import { parse } from "date-fns" // Make sure date-fns is installed (npm install
 import { z } from "zod"
 import { paymentMatches, verifyPaystackReference } from "@/lib/paystack"
 import { TaxService } from "@/lib/serviceCharge"
+import { groupProductQuantities, MAX_ORDER_LINES, ORDER_LINE_LIMIT_MESSAGE } from "@/lib/order-limits"
 
 const createOrderSchema = z.object({
   referenceNumber: z.string().trim().max(128).optional(),
@@ -42,7 +43,7 @@ const createOrderSchema = z.object({
       }),
     )
     .min(1, "At least one product is required")
-    .max(100, "An order cannot contain more than 100 lines"),
+    .max(MAX_ORDER_LINES, ORDER_LINE_LIMIT_MESSAGE),
   shippingAddress: z.object({
     name: z.string().trim().min(1).max(100),
     email: z.string().email(),
@@ -529,6 +530,8 @@ export async function POST(req: Request) {
       }
     }
 
+    const stockGroups = groupProductQuantities(reservedQuantities)
+
     // Reserve stock and create the order atomically.
     const order = await prisma.$transaction(async (tx) => {
       const reservedBalance = await tx.user.updateMany({
@@ -548,10 +551,10 @@ export async function POST(req: Request) {
         })
       }
 
-      for (const [productId, quantity] of reservedQuantities) {
+      for (const [quantity, ids] of stockGroups) {
         const reserved = await tx.product.updateMany({
           where: {
-            id: productId,
+            id: { in: ids },
             quantity: { gte: quantity },
           },
           data: {
@@ -559,8 +562,8 @@ export async function POST(req: Request) {
             purchaseCount: { increment: quantity },
           },
         })
-        if (reserved.count !== 1) {
-          throw new Error(`INSUFFICIENT_STOCK:${productId}`)
+        if (reserved.count !== ids.length) {
+          throw new Error("INSUFFICIENT_STOCK")
         }
       }
 
@@ -645,7 +648,7 @@ export async function POST(req: Request) {
         { status: 409 },
       )
     }
-    if (error instanceof Error && error.message.startsWith("INSUFFICIENT_STOCK:")) {
+    if (error instanceof Error && error.message === "INSUFFICIENT_STOCK") {
       return NextResponse.json(
         { error: "One or more products no longer have sufficient stock" },
         { status: 409 }

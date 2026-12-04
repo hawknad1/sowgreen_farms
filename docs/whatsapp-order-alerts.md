@@ -38,3 +38,25 @@ Alerts run after the checkout response. Delivery failures do not affect the
 order and are not retried automatically. The app logs the order reference and
 provider error code on send failures. Check Twilio Messaging Logs for delivery
 status. Existing customer and staff confirmation notifications are separate.
+
+## Customer cancellation messages
+
+When a customer or staff member cancels an order, Sowgreen sends a direct
+WhatsApp message to the phone number recorded with the customer's checkout
+opt-in. The alert runs after the cancellation is saved, and repeated requests
+for an already cancelled order do not send another message.
+
+Create a Utility text template in Twilio Content Template Builder and submit it
+for WhatsApp approval. Use `Ama` as the example for variable `1` (customer's
+first name) and `SG12345A99` for variable `2` (order number). The greeting uses
+`there` when the order has no saved customer name.
+
+```text
+Hello {{1}}, Your Sowgreen order *{{2}}* has been cancelled. If you have questions, please contact Sowgreen Organic.
+```
+
+Set `TWILIO_ORDER_CANCELLATION_TEMPLATE_SID` to the approved `HX...` Content SID
+on the server and restart or redeploy. This feature uses the existing Twilio
+credentials and WhatsApp sender. Check Twilio Messaging Logs for delivery
+status. A send failure leaves the cancellation in place and is logged without
+the customer's phone number. The app does not retry failed sends automatically.

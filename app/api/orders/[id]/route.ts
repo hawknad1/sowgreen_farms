@@ -5,6 +5,11 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { requireRole, requireUser } from "@/lib/api/authz"
 import { calculateUnusedReservedCredit } from "@/lib/order-balance"
+import { cancelOrder } from "@/lib/order-cancellation"
+import { applyOrderStockChanges, InsufficientOrderStock, orderStockChanges } from "@/lib/order-stock"
+import { isOrderWriteConflict, nextOrderVersion, OrderWriteConflict } from "@/lib/order-write"
+import { scheduleOrderCancellationAlert } from "@/lib/twilio/order-cancellation-alert"
+import { revalidatePath } from "next/cache"
 
 async function canAccessOrder(userEmail: string, orderUserId?: string | null) {
   const actor = await prisma.user.findUnique({
@@ -18,6 +23,7 @@ async function canAccessOrder(userEmail: string, orderUserId?: string | null) {
 }
 
 const orderProductSchema = z.object({
+  id: z.string().optional(),
   productId: z.string().min(1),
   quantity: z.number().int().nonnegative(),
   price: z.number().nonnegative().nullable().optional(),
@@ -192,20 +198,8 @@ export async function PUT(req: NextRequest, props: { params: Promise<{ id: strin
 
     const orderId = params.id
 
-    const whatsappOptInBool = Boolean(whatsappOptIn)
-
-    // Fetch the existing order with related products
-    const existingOrder = await prisma.order.findUnique({
-      where: { id: orderId },
-      include: { products: { include: { product: true } } },
-    })
-
-    if (!existingOrder) {
-      return NextResponse.json({ message: "Order not found" }, { status: 404 })
-    }
-
     const actorEmail = session.user?.email?.trim()
-    if (!actorEmail || !(await canAccessOrder(actorEmail, existingOrder.userId))) {
+    if (!actorEmail) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     }
 
@@ -220,129 +214,103 @@ export async function PUT(req: NextRequest, props: { params: Promise<{ id: strin
       )
     }
 
-    // Update or create the dispatch rider if provided
-    let dispatchRiderId = existingOrder.dispatchRiderId
-
-    if (dispatchRider) {
-      const { fullName, phone } = dispatchRider
-
-      const existingRider = await prisma.dispatchRider.findFirst({
-        where: { fullName, phone },
-      })
-
-      if (existingRider) {
-        dispatchRiderId = existingRider.id
-      } else if (dispatchRiderId) {
-        // Update existing dispatch rider by ID
-        await prisma.dispatchRider.update({
-          where: { id: dispatchRiderId },
-          data: { fullName, phone },
-        })
-      } else {
-        // Create a new dispatch rider if no match is found
-        const newDispatchRider = await prisma.dispatchRider.create({
-          data: { fullName, phone },
-        })
-        dispatchRiderId = newDispatchRider.id
+    if (status === "cancelled") {
+      const result = await cancelOrder(orderId)
+      if (result.outcome === "missing") {
+        return NextResponse.json({ message: "Order not found" }, { status: 404 })
       }
+      if (result.outcome === "ineligible") {
+        return NextResponse.json({ message: "A delivered order cannot be cancelled" }, { status: 409 })
+      }
+      if (result.outcome === "cancelled") {
+        scheduleOrderCancellationAlert(result.order.id, result.order.orderNumber)
+        revalidatePath("/account/order-history")
+        revalidatePath(`/account/order-history/${result.order.orderNumber}`)
+      }
+      return NextResponse.json(result.order)
     }
 
-    // Handle product updates only if `products` is defined
-    if (products !== undefined) {
-      if (products.length === 0) {
-        // If `products` is explicitly an empty array, remove all products from the order
-        await prisma.productOrder.deleteMany({
-          where: { orderId },
-        })
-      } else {
-        // Identify productOrder entries that should be removed
-        const incomingProductIds = products.map((p: any) => p.productId)
-        const productOrdersToRemove = existingOrder.products.filter(
-          (p) => !incomingProductIds.includes(p.productId)
-        )
-
-        // Remove products that are no longer in the order
-        const deletePromises = productOrdersToRemove.map((p) =>
-          prisma.productOrder.delete({ where: { id: p.id } })
-        )
-        await Promise.all(deletePromises)
-
-        // Add or update products in the order
-        const updatedProductsPromises = products.map(
-          async (product) => {
-            const { productId, quantity, available, price, weight, unit } =
-              product
-
-            const existingProductOrder = existingOrder.products.find(
-              (p) => p.productId === productId
-            )
-
-            if (existingProductOrder) {
-              // Update the existing product in the order
-              return prisma.productOrder.update({
-                where: { id: existingProductOrder.id },
-                data: {
-                  quantity,
-                  quantityTotal:
-                    available !== false
-                      ? (
-                          quantity * (existingProductOrder.price || 0)
-                        ).toString()
-                      : "0",
-                  available,
-                },
-              })
-            }
-
-            // Fetch product details for new product additions
-            const productDetails = await prisma.product.findUnique({
-              where: { id: productId },
-            })
-
-            if (!productDetails) {
-              throw new Error(`Product with id ${productId} not found`)
-            }
-
-            // Add the new product to the order
-            return prisma.productOrder.create({
-              data: {
-                orderId,
-                productId,
-                quantity,
-                price: price || productDetails.price || 0,
-                weight: weight || productDetails.weight || null,
-                unit: unit || productDetails.unit || null,
-                quantityTotal:
-                  available !== false
-                    ? (
-                        quantity * (price || productDetails.price || 0)
-                      ).toString()
-                    : "0",
-                available,
-              },
-            })
-          }
-        )
-
-        await Promise.all(updatedProductsPromises)
-      }
+    const existingOrder = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: { products: true },
+    })
+    if (!existingOrder) {
+      return NextResponse.json({ message: "Order not found" }, { status: 404 })
+    }
+    if (existingOrder.status === "cancelled") {
+      return NextResponse.json({ message: "A cancelled order cannot be edited" }, { status: 409 })
     }
 
-    // Recalculate from payload when products were updated to avoid an extra DB read.
-    const updatedTotal =
-      products !== undefined
-        ? products.reduce((sum: number, product: any) => {
-            if (product.available === false) return sum
-            return sum + (product.price || 0) * (product.quantity || 0)
-          }, 0)
-        : existingOrder.products.reduce((sum, productOrder) => {
-            if (productOrder.available === false) return sum
-            return sum + (productOrder.price || 0) * productOrder.quantity
-          }, 0)
-
-    // Settle legacy balances on the server when a staff confirmation marks a
-    // fully credit-covered order as paid.
+    const updatedAt = nextOrderVersion(existingOrder.updatedAt)
     const updatedOrder = await prisma.$transaction(async (transaction) => {
+      const claimed = await transaction.order.updateMany({
+        where: { id: orderId, updatedAt: existingOrder.updatedAt },
+        data: { updatedAt },
+      })
+      if (claimed.count !== 1) throw new OrderWriteConflict()
+
+      let dispatchRiderId = existingOrder.dispatchRiderId
+      if (dispatchRider) {
+        const existingRider = await transaction.dispatchRider.findFirst({ where: dispatchRider })
+        if (existingRider) {
+          dispatchRiderId = existingRider.id
+        } else if (dispatchRiderId) {
+          await transaction.dispatchRider.update({ where: { id: dispatchRiderId }, data: dispatchRider })
+        } else {
+          const newRider = await transaction.dispatchRider.create({ data: dispatchRider })
+          dispatchRiderId = newRider.id
+        }
+      }
+
+      let updatedTotal = existingOrder.products.reduce((sum, line) => (
+        sum + (line.available === false ? 0 : (line.price ?? 0) * line.quantity)
+      ), 0)
+      if (products) {
+        const unmatched = new Map(existingOrder.products.map((line) => [line.id, line]))
+        const edits = products.map((product) => {
+          const line = product.id
+            ? unmatched.get(product.id)
+            : [...unmatched.values()].find((candidate) => candidate.productId === product.productId)
+          if (line?.productId !== product.productId) return { product, line: undefined }
+          unmatched.delete(line.id)
+          return { product, line }
+        })
+        const newLines = edits.filter(({ line }) => !line)
+        const catalog = newLines.length ? await transaction.product.findMany({
+          where: { id: { in: [...new Set(newLines.map(({ product }) => product.productId))] } },
+          select: { id: true, price: true, weight: true, unit: true },
+        }) : []
+        const catalogById = new Map(catalog.map((product) => [product.id, product]))
+
+        await applyOrderStockChanges(transaction, orderStockChanges(existingOrder.products, products))
+        if (unmatched.size) {
+          await transaction.productOrder.deleteMany({ where: { id: { in: [...unmatched.keys()] } } })
+        }
+
+        updatedTotal = 0
+        const additions = []
+        for (const { product, line } of edits) {
+          const { productId, quantity, available } = product
+          const catalogProduct = catalogById.get(productId)
+          if (!line && !catalogProduct) throw new InsufficientOrderStock()
+          const price = line ? line.price ?? 0 : product.price ?? catalogProduct?.price ?? 0
+          const lineTotal = available ? price * quantity : 0
+          updatedTotal += lineTotal
+          const data = { quantity, available, quantityTotal: String(lineTotal) }
+          if (!line) {
+            additions.push({
+              ...data, orderId, productId, price,
+              weight: product.weight ?? catalogProduct?.weight ?? null,
+              unit: product.unit ?? catalogProduct?.unit ?? null,
+            })
+          } else if (line.quantity !== quantity || line.available !== available || line.quantityTotal !== data.quantityTotal) {
+            await transaction.productOrder.update({ where: { id: line.id }, data })
+          }
+        }
+        if (additions.length) await transaction.productOrder.createMany({ data: additions })
+      }
+
+      // Settle legacy balances when staff marks a fully covered order as paid.
       const isNewlyPaid =
         paymentAction === "paid" && existingOrder.paymentAction !== "paid"
       let resolvedBalanceApplied = balanceApplied
@@ -400,6 +368,7 @@ export async function PUT(req: NextRequest, props: { params: Promise<{ id: strin
         where: { id: orderId },
         data: {
         total: updatedTotal,
+        updatedAt,
         status,
         // dispatchRider,
         dispatchRider: dispatchRiderId
@@ -418,11 +387,13 @@ export async function PUT(req: NextRequest, props: { params: Promise<{ id: strin
         referenceNumber,
         subtotal,
         updatedOrderTotal,
-        whatsappOptIn: whatsappOptInBool,
+        whatsappOptIn,
         updatedBalance,
         creditAppliedTotal,
         specialNotes,
-        shippingAddress: {
+        shippingAddress: [address, city, region, deliveryMethod, phone, email].some(
+          (value) => value !== undefined,
+        ) ? {
           update: {
             address,
             city,
@@ -431,14 +402,19 @@ export async function PUT(req: NextRequest, props: { params: Promise<{ id: strin
             phone,
             email,
           },
-        },
+        } : undefined,
         },
         include: { products: { include: { product: true } } },
       })
-    })
-
+    }, { maxWait: 3_000, timeout: 15_000 })
     return NextResponse.json(updatedOrder, { status: 200 })
   } catch (error) {
+    if (isOrderWriteConflict(error)) {
+      return NextResponse.json({ message: "This order was already updated. Refresh and try again." }, { status: 409 })
+    }
+    if (error instanceof InsufficientOrderStock) {
+      return NextResponse.json({ message: "One or more products no longer have sufficient stock" }, { status: 409 })
+    }
     console.error(error)
     return NextResponse.json({ message: error }, { status: 500 })
   }

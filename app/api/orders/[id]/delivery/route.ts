@@ -3,6 +3,7 @@ import { parseJsonWithSchema } from "@/lib/api/validation"
 import prisma from "@/lib/prismadb"
 import { TaxService } from "@/lib/serviceCharge"
 import { calculateReservedAmountDue } from "@/lib/order-balance"
+import { isOrderWriteConflict, nextOrderVersion, OrderWriteConflict } from "@/lib/order-write"
 import { revalidatePath } from "next/cache"
 import { NextResponse } from "next/server"
 import { z } from "zod"
@@ -46,6 +47,7 @@ export async function PUT(
       id: true,
       orderNumber: true,
       status: true,
+      updatedAt: true,
       paymentAction: true,
       total: true,
       subtotal: true,
@@ -119,7 +121,7 @@ export async function PUT(
           id: order.id,
           userId: actor.id,
           status: "processing",
-          paymentAction: { not: "paid" },
+          updatedAt: order.updatedAt,
         },
         data: {
           deliveryFee,
@@ -127,9 +129,10 @@ export async function PUT(
           deliveryDate: parsed.data.deliveryDate,
           updatedOrderTotal: amountDue,
           remainingAmount: amountDue,
+          updatedAt: nextOrderVersion(order.updatedAt),
         },
       })
-      if (updated.count !== 1) throw new Error("ORDER_EDIT_CONFLICT")
+      if (updated.count !== 1) throw new OrderWriteConflict()
 
       await transaction.shippingAddress.update({
         where: { id: order.shippingAddressId! },
@@ -145,7 +148,7 @@ export async function PUT(
       })
     })
   } catch (error) {
-    if (error instanceof Error && error.message === "ORDER_EDIT_CONFLICT") {
+    if (isOrderWriteConflict(error)) {
       return NextResponse.json(
         { message: "The order was confirmed or updated while you were editing" },
         { status: 409 },
