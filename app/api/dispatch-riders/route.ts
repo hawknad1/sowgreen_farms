@@ -1,6 +1,8 @@
 import prisma from "@/lib/prismadb"
 import { NextResponse } from "next/server"
 import { requireRole } from "@/lib/api/authz"
+import { parseJsonWithSchema } from "@/lib/api/validation"
+import { RiderBodySchema } from "@/lib/validations/admin-contact"
 
 // export async function POST(req: Request) {
 //   const { gender, firstName, lastName, phone } = await req.json()
@@ -35,24 +37,12 @@ export async function POST(req: Request) {
   const roleResult = await requireRole(["admin", "supervisor"])
   if (!roleResult.ok) return roleResult.response
 
-  const { fullName, phone } = await req.json()
-
-  console.log(fullName, "fullName")
-  console.log(phone, "phone")
-
-  if (!fullName || !phone) {
-    return NextResponse.json(
-      { message: '"Gender, First and Last name are required"' },
-      { status: 400 }
-    )
-  }
+  const parsed = await parseJsonWithSchema(req, RiderBodySchema)
+  if (!parsed.ok) return parsed.response
 
   try {
     const newRider = await prisma.dispatchRider.create({
-      data: {
-        fullName,
-        phone,
-      },
+      data: parsed.data,
     })
     return NextResponse.json(newRider, { status: 201 })
   } catch (error) {

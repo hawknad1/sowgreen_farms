@@ -13,10 +13,10 @@ import React, { forwardRef, useState } from "react"
 
 import UpdateBalanceForm from "./UpdateBalanceForm"
 import { Banknote } from "lucide-react"
-import type { UserDetailType } from "@/types"
+import type { CustomerRow } from "./page"
 
 interface Props {
-  customer: UserDetailType
+  customer: CustomerRow
   onBalanceUpdated: (customerId: string, balance: number) => void
 }
 

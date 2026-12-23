@@ -1,42 +1,29 @@
-import { v4 as uuidv4 } from "uuid"
-import { addHours } from "date-fns"
-import prisma from "./prismadb"
+import { createHash, createHmac, randomBytes, randomInt } from "node:crypto"
 
-export const generatePasswordResetToken = async (email: string) => {
-  // Delete any existing tokens for this email
-  await prisma.passwordResetToken.deleteMany({
-    where: { email },
-  })
-
-  // Create new token
-  const token = uuidv4()
-  const expires = addHours(new Date(), 2) // Token expires in 2 hours
-
-  const createdToken = await prisma.passwordResetToken.create({
-    data: {
-      email,
-      token,
-      expires,
-    },
-  })
-
-  return createdToken
+export function authTokenDigest(token: string) {
+  return createHash("sha256").update(token).digest("hex")
 }
 
-export const verifyPasswordResetToken = async (token: string) => {
-  const existingToken = await prisma.passwordResetToken.findUnique({
-    where: { token },
-  })
+export function newAuthToken() {
+  const token = randomBytes(32).toString("hex")
+  return { token, digest: authTokenDigest(token), expires: new Date(Date.now() + 30 * 60_000) }
+}
 
-  if (!existingToken) return null
+export const SIGNUP_TOKEN_PREFIX = "signup:"
+export const SIGNUP_CODE_PREFIX = "signup-code:"
+export const SIGNUP_CODE_LIFETIME_MINUTES = 10
 
-  // Check if token has expired
-  if (new Date(existingToken.expires) < new Date()) {
-    await prisma.passwordResetToken.delete({
-      where: { id: existingToken.id },
-    })
-    return null
+export function signupCodeDigest(identifier: string, code: string) {
+  const secret = process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET
+  if (!secret) throw new Error("Auth secret is missing")
+  return createHmac("sha256", secret).update(identifier).update("\0").update(code).digest("hex")
+}
+
+export function newSignupCode(identifier: string) {
+  const code = String(randomInt(0, 1_000_000)).padStart(6, "0")
+  return {
+    code,
+    digest: signupCodeDigest(identifier, code),
+    expires: new Date(Date.now() + SIGNUP_CODE_LIFETIME_MINUTES * 60_000),
   }
-
-  return existingToken
 }

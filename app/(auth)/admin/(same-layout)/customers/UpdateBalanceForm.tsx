@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { formatCurrency } from "@/lib/utils"
-import type { UserDetailType } from "@/types"
+import type { CustomerRow } from "./page"
 import { Loader2 } from "lucide-react"
 import { useMemo, useRef, useState } from "react"
 import { toast } from "react-hot-toast"
@@ -12,7 +12,7 @@ import { toast } from "react-hot-toast"
 type BalanceAction = "credit" | "debit"
 
 interface Props {
-  customer: UserDetailType
+  customer: CustomerRow
   onUpdated: (balance: number) => void
 }
 

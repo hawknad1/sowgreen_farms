@@ -2,14 +2,8 @@
 
 import React from "react"
 import {
-  ColumnFiltersState,
-  SortingState,
-  VisibilityState,
   flexRender,
   getCoreRowModel,
-  getFilteredRowModel,
-  getPaginationRowModel,
-  getSortedRowModel,
   useReactTable,
 } from "@tanstack/react-table"
 import { Button } from "@/components/ui/button"
@@ -24,28 +18,31 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import ExportDialog from "@/components/admin/Export"
-import DataSkeletons from "@/components/skeletons/DataSkeletons"
+import { useRouter } from "next/navigation"
+import Form from "next/form"
 import { createCustomerColumns } from "@/app/(auth)/admin/(same-layout)/customers/customerColumns"
-import { UserDetailType } from "@/types"
+import type { CustomerRow } from "./page"
 
 interface UserProps {
-  loading: boolean
-  users: UserDetailType[]
+  users: CustomerRow[]
+  q: string
+  sort?: "asc" | "desc"
+  page: number
+  pages: number
+  total: number
 }
 
-const CustomerDataTableList = ({ users, loading }: UserProps) => {
+const CustomerDataTableList = ({ users, q, sort, page, pages, total }: UserProps) => {
+  const router = useRouter()
   const [rows, setRows] = React.useState(users)
-  const [sorting, setSorting] = React.useState<SortingState>([])
-  // const [users, setUsers] = React.useState<UserType[]>([])
-  // const [loading, setIsLoading] = React.useState(true)
-  const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
-    []
-  )
-  const [columnVisibility, setColumnVisibility] =
-    React.useState<VisibilityState>({})
-  const [rowSelection, setRowSelection] = React.useState<
-    Record<string, boolean>
-  >({})
+  const [rowSelection, setRowSelection] = React.useState<Record<string, boolean>>({})
+  const navigate = React.useCallback((nextPage: number, nextSort = sort) => {
+    const params = new URLSearchParams()
+    if (q) params.set("q", q)
+    if (nextSort) params.set("sort", nextSort)
+    params.set("page", String(nextPage))
+    router.push(`/admin/customers?${params}`, { scroll: false })
+  }, [router, q, sort])
 
   React.useEffect(() => setRows(users), [users])
 
@@ -60,42 +57,29 @@ const CustomerDataTableList = ({ users, loading }: UserProps) => {
     [],
   )
   const columns = React.useMemo(
-    () => createCustomerColumns(updateBalance),
-    [updateBalance],
+    () => createCustomerColumns(() => navigate(1, sort === "asc" ? "desc" : "asc"), updateBalance),
+    [navigate, sort, updateBalance],
   )
 
   const table = useReactTable({
-    data: rows ?? [],
+    data: rows,
     columns,
-    onSortingChange: setSorting,
-    onColumnFiltersChange: setColumnFilters,
+    getRowId: (row) => row.id,
     getCoreRowModel: getCoreRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
-    onColumnVisibilityChange: setColumnVisibility,
     onRowSelectionChange: setRowSelection,
-    state: {
-      sorting,
-      columnFilters,
-      columnVisibility,
-      rowSelection,
-    },
+    state: { rowSelection },
   })
 
   return (
     <div className="w-full p-4">
       <div className="flex items-center py-4 gap-x-5 top-0 sticky inset-0 z-10 bg-white">
         <div className="flex w-full justify-between items-center">
-          <Input
-            placeholder="Filter customers..."
-            value={(table.getColumn("name")?.getFilterValue() as string) ?? ""}
-            onChange={(event) =>
-              table.getColumn("name")?.setFilterValue(event.target.value)
-            }
-            className="max-w-sm"
-            aria-label="Filter customers"
-          />
+          <Form action="/admin/customers" className="flex items-center gap-2">
+            {sort && <input type="hidden" name="sort" value={sort} />}
+            <Input name="q" type="search" defaultValue={q} maxLength={254}
+              placeholder="Name or email" aria-label="Search customers by name or email" />
+            <Button type="submit" variant="outline">Search</Button>
+          </Form>
 
           <ExportDialog />
         </div>
@@ -119,13 +103,7 @@ const CustomerDataTableList = ({ users, loading }: UserProps) => {
             ))}
           </TableHeader>
           <TableBody>
-            {loading ? (
-              <TableRow>
-                <TableCell colSpan={columns.length} className="h-14">
-                  <DataSkeletons />
-                </TableCell>
-              </TableRow>
-            ) : table.getRowModel().rows.length ? (
+            {table.getRowModel().rows.length ? (
               table.getRowModel().rows.map((row) => (
                 <TableRow
                   key={row.id}
@@ -156,23 +134,22 @@ const CustomerDataTableList = ({ users, loading }: UserProps) => {
       </div>
       <div className="flex items-center justify-end space-x-2 py-4">
         <div className="flex-1 text-sm text-muted-foreground">
-          {table.getFilteredSelectedRowModel().rows.length} of{" "}
-          {table.getFilteredRowModel().rows.length} row(s) selected.
+          {total} accounts · Page {page} of {pages}
         </div>
         <div className="space-x-2">
           <Button
             variant="outline"
             size="sm"
-            onClick={() => table.previousPage()}
-            disabled={!table.getCanPreviousPage()}
+            onClick={() => navigate(page - 1)}
+            disabled={page <= 1}
           >
             Previous
           </Button>
           <Button
             variant="outline"
             size="sm"
-            onClick={() => table.nextPage()}
-            disabled={!table.getCanNextPage()}
+            onClick={() => navigate(page + 1)}
+            disabled={page >= pages}
           >
             Next
           </Button>

@@ -5,7 +5,7 @@ import React from "react"
 const GoogleSignIn = () => {
   return (
     <div
-      onClick={() => login("google")}
+      onClick={() => login()}
       className="flex items-center gap-3 justify-center border border-slate-300  
     rounded-md p-1.5 cursor-pointer hover:bg-slate-300"
     >

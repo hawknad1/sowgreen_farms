@@ -3,15 +3,17 @@ import prisma from "@/lib/prismadb"
 import { Prisma } from "@prisma/client"
 import { NextResponse } from "next/server"
 import { z } from "zod"
+import { customerUserFields } from "@/lib/api/customer-fields"
+import { AuthEmailSchema, CustomerNameSchema } from "@/lib/validations/auth"
 
 const optionalString = z.preprocess(
   (v) => (v === null || v === "" ? undefined : v),
-  z.string().optional()
+  z.string().trim().max(250).optional()
 )
 
 const optionalEmail = z.preprocess(
   (v) => (v === null || v === "" ? undefined : v),
-  z.string().email("Invalid email address").optional()
+  AuthEmailSchema.optional()
 )
 
 function parseRouteEmail(paramId: string): string {
@@ -28,7 +30,7 @@ const ModifyUserBodySchema = z.object({
   /** Legacy alias for `newEmail` (non-profile clients). */
   email: optionalEmail,
   phone: optionalString,
-  name: optionalString,
+  name: z.preprocess((value) => value === null || value === "" ? undefined : value, CustomerNameSchema.optional()),
   address: optionalString,
   city: optionalString,
   country: optionalString,
@@ -49,6 +51,7 @@ export async function PUT(req: Request, props: { params: Promise<{ id: string }>
 
     const actor = await prisma.user.findUnique({
       where: { email: sessionEmail },
+      select: { id: true, role: true },
     })
 
     const isPrivileged =
@@ -68,8 +71,7 @@ export async function PUT(req: Request, props: { params: Promise<{ id: string }>
     const parsed = ModifyUserBodySchema.safeParse(json)
     if (!parsed.success) {
       const first =
-        parsed.error.flatten().fieldErrors.newEmail?.[0] ??
-        parsed.error.flatten().formErrors[0] ??
+        parsed.error.issues[0]?.message ??
         "Invalid input"
       return NextResponse.json({ message: first }, { status: 400 })
     }
@@ -103,10 +105,15 @@ export async function PUT(req: Request, props: { params: Promise<{ id: string }>
       where: {
         email: targetEmail,
       },
+      select: { id: true, role: true, email: true },
     })
 
     if (!user) {
       return NextResponse.json({ message: "User not found" }, { status: 404 })
+    }
+
+    if (!actor || (actor.role === "admin" && user.role !== "user" && actor.id !== user.id)) {
+      return NextResponse.json({ message: "Forbidden" }, { status: 403 })
     }
 
     const data: Prisma.UserUpdateInput = {}
@@ -118,8 +125,12 @@ export async function PUT(req: Request, props: { params: Promise<{ id: string }>
     if (region !== undefined) data.region = region
     if (dateOfBirth !== undefined) data.dateOfBirth = dateOfBirth
 
-    if (isPrivileged && effectiveNewEmail !== undefined) {
-      data.email = effectiveNewEmail
+    const newEmail = isPrivileged ? effectiveNewEmail?.toLowerCase() : undefined
+    const changingEmail = newEmail && newEmail !== user.email?.toLowerCase()
+    if (changingEmail) {
+      data.email = newEmail
+      data.emailVerified = null
+      data.passwordChangedAt = new Date()
     }
 
     if (Object.keys(data).length === 0) {
@@ -129,10 +140,25 @@ export async function PUT(req: Request, props: { params: Promise<{ id: string }>
       )
     }
 
-    const updatedUser = await prisma.user.update({
-      where: { id: user.id },
+    const update = {
+      where: { id: user.id, role: user.role, email: targetEmail },
       data,
-    })
+      select: customerUserFields,
+    }
+    const updatedUser = changingEmail && newEmail
+      ? await prisma.$transaction(async (tx) => {
+          const duplicate = await tx.user.findFirst({
+            where: { email: { equals: newEmail, mode: "insensitive" } },
+            select: { id: true },
+          })
+          if (duplicate) return null
+          await tx.passwordResetToken.deleteMany({ where: { email: { in: [targetEmail, newEmail] } } })
+          return tx.user.update(update)
+        })
+      : await prisma.user.update(update)
+    if (!updatedUser) {
+      return NextResponse.json({ message: "Email already in use" }, { status: 409 })
+    }
 
     return NextResponse.json(
       { message: "User updated successfully", user: updatedUser },
@@ -144,7 +170,10 @@ export async function PUT(req: Request, props: { params: Promise<{ id: string }>
       }
     )
   } catch (error) {
-    console.error("Error updating user:", error)
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return NextResponse.json({ message: "Email already in use" }, { status: 409 })
+    }
+    console.error("Error updating user")
     return NextResponse.json(
       { message: "Internal server error" },
       { status: 500 }

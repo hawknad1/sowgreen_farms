@@ -27,6 +27,7 @@ const LOCAL_LIMITS: Record<RateProfile, number> = {
 const localWindows = new Map<string, { count: number; reset: number }>()
 let lastRemoteFailureWarning = 0
 let remoteUnavailableUntil = 0
+const MAX_LOCAL_WINDOWS = 10_000
 
 function enforceLocalRateLimit(
   profile: RateProfile,
@@ -37,19 +38,19 @@ function enforceLocalRateLimit(
   const existing = localWindows.get(key)
 
   if (!existing || existing.reset <= now) {
+    if (localWindows.size >= MAX_LOCAL_WINDOWS) {
+      for (const [windowKey, window] of localWindows) {
+        if (window.reset <= now) localWindows.delete(windowKey)
+      }
+      if (localWindows.size >= MAX_LOCAL_WINDOWS && !existing) {
+        return { success: false, limit, remaining: 0, reset: now + LOCAL_WINDOW_MS }
+      }
+    }
     localWindows.set(key, { count: 1, reset: now + LOCAL_WINDOW_MS })
     return { success: true, limit, remaining: limit - 1, reset: now + LOCAL_WINDOW_MS }
   }
 
   existing.count += 1
-
-  // Bound memory if an attacker continually supplies unique identities.
-  if (localWindows.size > 10_000) {
-    for (const [windowKey, window] of localWindows) {
-      if (window.reset <= now) localWindows.delete(windowKey)
-    }
-    if (localWindows.size > 10_000) localWindows.clear()
-  }
 
   return {
     success: existing.count <= limit,
@@ -105,22 +106,27 @@ export async function enforceRateLimit(params: {
   method: string
   profile: RateProfile
   session?: SessionLike | null
+  sharedFallback?: (key: string, limit: number, durationMs: number) => Promise<RateLimitResult>
 }): Promise<RateLimitResult> {
-  const { req, pathname, method, profile, session } = params
+  const { req, pathname, method, profile, session, sharedFallback } = params
   const limiter = getLimiter(profile)
   const identity = session?.user?.id ?? session?.user?.email ?? getClientIp(req)
   const key = `${method}:${pathname}:${identity}`
+  const fallback = () => sharedFallback
+    ? sharedFallback(key, LOCAL_LIMITS[profile], LOCAL_WINDOW_MS)
+    : enforceLocalRateLimit(profile, key)
 
   if (!limiter) {
-    return enforceLocalRateLimit(profile, key)
+    return fallback()
   }
 
   if (Date.now() < remoteUnavailableUntil) {
-    return enforceLocalRateLimit(profile, key)
+    return fallback()
   }
 
   try {
     const result = await limiter.limit(key)
+    if (result.reason === "timeout") throw new Error("Distributed rate limiter timed out")
 
     return {
       success: result.success,
@@ -133,10 +139,10 @@ export async function enforceRateLimit(params: {
     remoteUnavailableUntil = now + 60_000
     if (now - lastRemoteFailureWarning >= 60_000) {
       console.warn(
-        "Distributed rate limiter unavailable; using the in-process fallback"
+        "Upstash rate limiter unavailable; using fallback limits"
       )
       lastRemoteFailureWarning = now
     }
-    return enforceLocalRateLimit(profile, key)
+    return fallback()
   }
 }

@@ -1,6 +1,8 @@
 import prisma from "@/lib/prismadb"
 import { NextRequest, NextResponse } from "next/server"
 import { requireRole } from "@/lib/api/authz"
+import { parseJsonWithSchema } from "@/lib/api/validation"
+import { RiderBodySchema } from "@/lib/validations/admin-contact"
 
 export async function PUT(req: Request, props: { params: Promise<{ id: string }> }) {
   const params = await props.params
@@ -9,18 +11,12 @@ export async function PUT(req: Request, props: { params: Promise<{ id: string }>
 
   const id = params.id
   try {
-    const { fullName, phone } = await req.json()
-
-    if (!fullName || !phone) {
-      return NextResponse.json(
-        { message: "Valid gender, firstname, and lastname are required." },
-        { status: 400 }
-      )
-    }
+    const parsed = await parseJsonWithSchema(req, RiderBodySchema)
+    if (!parsed.ok) return parsed.response
 
     const updatedRider = await prisma.dispatchRider.update({
       where: { id },
-      data: { fullName, phone },
+      data: parsed.data,
     })
 
     return NextResponse.json(updatedRider, { status: 200 })

@@ -4,12 +4,13 @@ import prisma from "@/lib/prismadb"
 import { revalidatePath } from "next/cache"
 import { NextResponse } from "next/server"
 import { z } from "zod"
+import { CustomerNameSchema } from "@/lib/validations/auth"
 
 const optionalText = (maximum: number) =>
   z.string().trim().max(maximum).transform((value) => value || null)
 
 const profileSchema = z.object({
-  name: z.string().trim().min(2, "Enter your full name").max(100),
+  name: CustomerNameSchema,
   phone: z
     .string()
     .trim()

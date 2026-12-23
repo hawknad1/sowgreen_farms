@@ -11,7 +11,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { StaffSchema } from "@/schemas"
 import { useForm } from "react-hook-form"
-import { zodResolver } from "@hookform/resolvers/zod"
+import { formResolver } from "@/lib/form-resolver"
 import { z } from "zod"
 import { Staff } from "@/types"
 import {
@@ -34,7 +34,7 @@ interface Props {
 const EditStaffForm = ({ staff }: Props) => {
   const [isSaving, setIsSaving] = useState(false)
   const form = useForm<z.infer<typeof StaffSchema>>({
-    resolver: zodResolver(StaffSchema),
+    resolver: formResolver(StaffSchema),
     defaultValues: {
       ...staff,
       email: staff?.email ?? "",
@@ -53,7 +53,7 @@ const EditStaffForm = ({ staff }: Props) => {
 
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))
-        throw new Error(body.message ?? "Could not update staff")
+        throw new Error(body.error ?? body.message ?? "Could not update staff")
       }
 
       window.location.reload()
@@ -180,7 +180,7 @@ const EditStaffForm = ({ staff }: Props) => {
                 <FormControl>
                   <Input
                     placeholder="Enter email"
-                    aria-label="Phone"
+                    autoComplete="email"
                     {...field}
                   />
                 </FormControl>

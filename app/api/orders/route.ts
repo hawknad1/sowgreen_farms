@@ -8,6 +8,7 @@ import { z } from "zod"
 import { paymentMatches, verifyPaystackReference } from "@/lib/paystack"
 import { TaxService } from "@/lib/serviceCharge"
 import { groupProductQuantities, MAX_ORDER_LINES, ORDER_LINE_LIMIT_MESSAGE } from "@/lib/order-limits"
+import { CustomerNameSchema } from "@/lib/validations/auth"
 
 const createOrderSchema = z.object({
   referenceNumber: z.string().trim().max(128).optional(),
@@ -45,7 +46,7 @@ const createOrderSchema = z.object({
     .min(1, "At least one product is required")
     .max(MAX_ORDER_LINES, ORDER_LINE_LIMIT_MESSAGE),
   shippingAddress: z.object({
-    name: z.string().trim().min(1).max(100),
+    name: CustomerNameSchema,
     email: z.string().email(),
     address: z.string().trim().min(1).max(300),
     city: z.string().trim().min(1).max(100),

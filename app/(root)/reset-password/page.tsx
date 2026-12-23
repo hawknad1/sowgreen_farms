@@ -1,10 +1,10 @@
 "use client"
 
-import { zodResolver } from "@hookform/resolvers/zod"
+import { formResolver } from "@/lib/form-resolver"
 import { useForm } from "react-hook-form"
 import { z } from "zod"
-import { useState } from "react"
-import { useSearchParams } from "next/navigation"
+import { useEffect, useState } from "react"
+import { ResetPasswordSchema } from "@/lib/validations/auth"
 import { Button } from "@/components/ui/button"
 import {
   Form,
@@ -20,19 +20,12 @@ import { FormSuccess } from "@/components/form-success"
 import Link from "next/link"
 import { Eye, EyeOff } from "lucide-react"
 
-const ResetPasswordSchema = z
-  .object({
-    password: z.string().min(8, "Password must be at least 8 characters"),
-    confirmPassword: z.string(),
-  })
-  .refine((data) => data.password === data.confirmPassword, {
-    message: "Passwords don't match",
-    path: ["confirmPassword"],
-  })
-
 export default function ResetPasswordPage() {
-  const searchParams = useSearchParams()
-  const token = searchParams.get("token")
+  const [token, setToken] = useState<string | null>(null)
+  useEffect(() => {
+    setToken(new URLSearchParams(window.location.hash.slice(1)).get("token") ??
+      new URLSearchParams(window.location.search).get("token"))
+  }, [])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
@@ -40,7 +33,7 @@ export default function ResetPasswordPage() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
 
   const form = useForm<z.infer<typeof ResetPasswordSchema>>({
-    resolver: zodResolver(ResetPasswordSchema),
+    resolver: formResolver(ResetPasswordSchema),
     defaultValues: {
       password: "",
       confirmPassword: "",
@@ -72,7 +65,7 @@ export default function ResetPasswordPage() {
       const data = await response.json()
 
       if (!response.ok) {
-        setError(data.message || "Something went wrong")
+        setError(data.error || data.message || "Something went wrong")
       } else {
         setSuccess(data.message || "Password reset successfully!")
       }

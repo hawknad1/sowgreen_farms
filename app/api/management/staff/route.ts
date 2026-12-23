@@ -1,6 +1,8 @@
 import { auth } from "@/auth"
 import prisma from "@/lib/prismadb"
 import { NextResponse } from "next/server"
+import { parseJsonWithSchema } from "@/lib/api/validation"
+import { StaffBodySchema } from "@/lib/validations/admin-contact"
 
 export async function POST(req: Request) {
   const session = await auth()
@@ -24,17 +26,9 @@ export async function POST(req: Request) {
     )
   }
 
-  const { fullName, jobTitle, email, role, phone, newOrderAlerts } = await req.json()
-
-  if (!fullName || !jobTitle || !phone || !role) {
-    return NextResponse.json(
-      { message: '"Gender, First and Last name are required"' },
-      { status: 400 }
-    )
-  }
-  if (newOrderAlerts !== undefined && typeof newOrderAlerts !== "boolean") {
-    return NextResponse.json({ message: "Invalid order alert preference" }, { status: 400 })
-  }
+  const parsed = await parseJsonWithSchema(req, StaffBodySchema)
+  if (!parsed.ok) return parsed.response
+  const { fullName, jobTitle, email, role, phone, newOrderAlerts } = parsed.data
 
   try {
     const newStaff = await prisma.staff.create({

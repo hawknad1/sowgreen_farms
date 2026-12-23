@@ -1,149 +1,87 @@
 "use client"
 
-import Link from "next/link"
-import { zodResolver } from "@hookform/resolvers/zod"
-import { useForm } from "react-hook-form"
-import { z } from "zod"
-import { Button } from "@/components/ui/button"
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form"
-import { Input } from "@/components/ui/input"
-import { RegisterSchema } from "@/schemas"
 import { useState } from "react"
+import { AuthPanel, authInput, authSubmit } from "./AuthPanel"
+import Link from "next/link"
+import { SignupEmailSchema } from "@/lib/validations/auth"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { FormError } from "../form-error"
 import { FormSuccess } from "../form-success"
-import { useRouter } from "next/navigation"
-import { signIn } from "next-auth/react"
+import VerifySignupForm from "./VerifySignupForm"
 
-function SignUpForm() {
-  const router = useRouter()
-  const [success, setSuccess] = useState("")
-  const [error, setError] = useState<string | null>(null)
-
-  const form = useForm<z.infer<typeof RegisterSchema>>({
-    resolver: zodResolver(RegisterSchema),
-    defaultValues: {
-      name: "",
-      email: "",
-      password: "",
-    },
-  })
-
-  async function onSubmit(values: z.infer<typeof RegisterSchema>) {
-    setSuccess("")
-    setError(null)
-
-    try {
-      // Register the user
-      const registerResponse = await fetch("/api/auth/register", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(values),
-      })
-
-      const registerData = await registerResponse.json()
-
-      if (registerResponse.ok) {
-        await signIn("credentials", {
-          email: values.email,
-          password: values.password,
-          redirect: true,
-          callbackUrl: "/",
-        })
-      }
-      if (registerData.error) {
-        setError(registerData.error)
-      } else {
-        setSuccess("User registered successfully!")
-        router.push("/")
-      }
-    } catch (error) {
-      setError("An error occurred")
-    }
-  }
-
+export default function SignUpForm() {
+  const [result, setResult] = useState("")
   return (
-    <Form {...form}>
-      <form
-        onSubmit={form.handleSubmit(onSubmit)}
-        className="flex flex-col gap-4"
-      >
-        <FormField
-          control={form.control}
-          name="name"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Name</FormLabel>
-              <FormControl>
-                <Input type="text" placeholder="Enter your name" {...field} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="email"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Email</FormLabel>
-              <FormControl>
-                <Input type="email" placeholder="Enter your email" {...field} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        <FormField
-          control={form.control}
-          name="password"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Password</FormLabel>
-              <FormControl>
-                <Input type="password" placeholder="********" {...field} />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        {success && <FormSuccess message={success} />}
-        {error && <FormError message={error} />}
-
-        <div className="flex items-center gap-4">
-          <input
-            type="checkbox"
-            id="MarketingAccept"
-            name="marketing_accept"
-            className="size-5 rounded-md border-gray-200 bg-white shadow-sm"
-          />
-          <label htmlFor="MarketingAccept" className="text-sm text-gray-500">
-            By creating an account, you agree to our{" "}
-            <Link href="#" className="text-gray-700 underline">
-              terms and conditions
-            </Link>{" "}
-            and{" "}
-            <Link href="#" className="text-gray-700 underline">
-              privacy policy
-            </Link>
-            .
-          </label>
+    <AuthPanel mode={result ? "complete" : "sign-up"}>
+      {result ? (
+        <div role="status" className="mt-3 space-y-5 text-center">
+          <p>{result}</p>
+          <Button asChild variant="sowgreen" className="h-11 w-full rounded-lg text-white">
+            <Link href="/sign-in">Sign in</Link>
+          </Button>
         </div>
-
-        <Button type="submit" className="w-full mt-4">
-          Create an account
-        </Button>
-      </form>
-    </Form>
+      ) : process.env.NEXT_PUBLIC_SIGNUP_EMAIL_VERIFICATION === "true" ? (
+        <EmailCodeSignup onComplete={setResult} />
+      ) : (
+        <VerifySignupForm direct onComplete={setResult} />
+      )}
+    </AuthPanel>
   )
 }
 
-export default SignUpForm
+function EmailCodeSignup({ onComplete }: { onComplete: (message: string) => void }) {
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState("")
+  const [message, setMessage] = useState("")
+  const [email, setEmail] = useState("")
+  const [verifying, setVerifying] = useState(false)
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError("")
+    setMessage("")
+    const parsed = SignupEmailSchema.safeParse({ email: new FormData(event.currentTarget).get("email") })
+    if (!parsed.success) {
+      setError(parsed.error.issues[0].message)
+      return
+    }
+    setLoading(true)
+    try {
+      const response = await fetch("/api/auth/register", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(parsed.data),
+      })
+      const data = await response.json()
+      if (!response.ok) setError(data.error || "Could not send the signup code")
+      else {
+        setEmail(parsed.data.email)
+        setMessage(data.message)
+        setVerifying(true)
+      }
+    } catch {
+      setError("Could not send the signup code. Please try again.")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  if (verifying) return (
+    <div className="space-y-4">
+      <FormSuccess message={message} />
+      <VerifySignupForm email={email} onRestart={() => setVerifying(false)} onComplete={onComplete} />
+    </div>
+  )
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-4">
+      <div className="space-y-2">
+        <Label htmlFor="signup-email">Email</Label>
+        <Input className={authInput} id="signup-email" name="email" type="email" autoComplete="email" required maxLength={254} disabled={loading} defaultValue={email} />
+      </div>
+      <p className="text-sm text-muted-foreground">We’ll email you a six-digit code to verify your address. You can request another code after five minutes.</p>
+      <FormError message={error} />
+      <Button type="submit" variant="sowgreen" className={authSubmit} disabled={loading}>{loading ? "Sending…" : "Send signup code"}</Button>
+    </form>
+  )
+}

@@ -1,18 +1,17 @@
 import prisma from "@/lib/prismadb"
 import { NextResponse } from "next/server"
+import { requireRole } from "@/lib/api/authz"
+import { parseJsonWithSchema } from "@/lib/api/validation"
+import { PartnerBodySchema } from "@/lib/validations/admin-contact"
 
 // POST: Create a new partner (with duplicate check)
 export async function POST(request: Request) {
   try {
-    const { brand, owner, phone } = await request.json()
-
-    // Validate required fields
-    if (!brand || !phone) {
-      return NextResponse.json(
-        { error: "Brand and owner are required." },
-        { status: 400 }
-      )
-    }
+    const role = await requireRole(["admin", "supervisor"])
+    if (!role.ok) return role.response
+    const parsed = await parseJsonWithSchema(request, PartnerBodySchema)
+    if (!parsed.ok) return parsed.response
+    const { brand, owner, phone } = parsed.data
 
     // Check if partner already exists
     const existingPartner = await prisma.partner.findFirst({
@@ -44,6 +43,8 @@ export async function POST(request: Request) {
 // GET: Fetch all partners
 export async function GET() {
   try {
+    const role = await requireRole(["admin", "supervisor"])
+    if (!role.ok) return role.response
     const partners = await prisma.partner.findMany({
       include: {
         products: true,

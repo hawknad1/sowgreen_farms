@@ -1,0 +1,17 @@
+export const customerUserFields = {
+  id: true,
+  name: true,
+  email: true,
+  image: true,
+  role: true,
+  balance: true,
+  phone: true,
+  address: true,
+  dateOfBirth: true,
+  whatsappOptIn: true,
+  country: true,
+  city: true,
+  region: true,
+  createdAt: true,
+  updatedAt: true,
+} as const

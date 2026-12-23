@@ -1,6 +1,8 @@
 import { auth } from "@/auth"
 import prisma from "@/lib/prismadb"
 import { NextRequest, NextResponse } from "next/server"
+import { parseJsonWithSchema } from "@/lib/api/validation"
+import { StaffBodySchema } from "@/lib/validations/admin-contact"
 
 export async function PUT(req: Request, props: { params: Promise<{ id: string }> }) {
   const params = await props.params
@@ -26,22 +28,12 @@ export async function PUT(req: Request, props: { params: Promise<{ id: string }>
       )
     }
     const id = params.id
-    const { fullName, jobTitle, email, role, phone, newOrderAlerts } = await req.json()
-
-    if (!fullName || !jobTitle || !phone || !role) {
-      return NextResponse.json(
-        { message: "Valid name, job title, phone and role are required." },
-        { status: 400 }
-      )
-    }
-
-    if (newOrderAlerts !== undefined && typeof newOrderAlerts !== "boolean") {
-      return NextResponse.json({ message: "Invalid order alert preference" }, { status: 400 })
-    }
+    const parsed = await parseJsonWithSchema(req, StaffBodySchema)
+    if (!parsed.ok) return parsed.response
 
     const updatedStaff = await prisma.staff.update({
       where: { id },
-      data: { fullName, jobTitle, email, role, phone, newOrderAlerts },
+      data: parsed.data,
     })
 
     return NextResponse.json(updatedStaff, { status: 200 })

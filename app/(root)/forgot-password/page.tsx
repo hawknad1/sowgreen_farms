@@ -1,6 +1,6 @@
 "use client"
 
-import { zodResolver } from "@hookform/resolvers/zod"
+import { formResolver } from "@/lib/form-resolver"
 import { useForm } from "react-hook-form"
 import { z } from "zod"
 import { useState } from "react"
@@ -17,10 +17,9 @@ import { Input } from "@/components/ui/input"
 import { FormError } from "@/components/form-error"
 import { FormSuccess } from "@/components/form-success"
 import Link from "next/link"
+import { SignupEmailSchema } from "@/lib/validations/auth"
 
-const ForgotPasswordSchema = z.object({
-  email: z.string().email("Invalid email address"),
-})
+const ForgotPasswordSchema = SignupEmailSchema
 
 export default function ForgotPasswordPage() {
   const [loading, setLoading] = useState(false)
@@ -28,7 +27,7 @@ export default function ForgotPasswordPage() {
   const [success, setSuccess] = useState<string | null>(null)
 
   const form = useForm<z.infer<typeof ForgotPasswordSchema>>({
-    resolver: zodResolver(ForgotPasswordSchema),
+    resolver: formResolver(ForgotPasswordSchema),
     defaultValues: {
       email: "",
     },
@@ -51,7 +50,7 @@ export default function ForgotPasswordPage() {
       const data = await response.json()
 
       if (!response.ok) {
-        setError(data.message || "Something went wrong")
+        setError(data.error || data.message || "Something went wrong")
       } else {
         setSuccess(data.message || "Password reset email sent!")
       }
@@ -71,7 +70,7 @@ export default function ForgotPasswordPage() {
         </p>
 
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+          <form noValidate onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
             <FormField
               control={form.control}
               name="email"

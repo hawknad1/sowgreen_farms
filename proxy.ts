@@ -3,6 +3,17 @@ import { LOGIN, ROOT } from "./lib/routes"
 import { getMiddlewareSession } from "@/lib/middleware-session"
 import { resolveApiPolicy } from "@/lib/api/route-policy"
 import { enforceRateLimit } from "@/lib/api/rate-limit"
+import { authClientIdentity, enforceAuthLimit, isAuthMutation } from "@/lib/api/auth-rate-limit"
+
+function rateLimitError(req: NextRequest, status: 429 | 503, error: string) {
+  if (req.headers.get("x-auth-return-redirect") === "1" && /^\/api\/auth\/callback\/credentials\/?$/.test(req.nextUrl.pathname)) {
+    const signIn = new URL(LOGIN, req.url)
+    signIn.searchParams.set("error", "CredentialsSignin")
+    signIn.searchParams.set("code", status === 429 ? "try_again_later" : "temporarily_unavailable")
+    return NextResponse.json({ error, url: signIn.href }, { status })
+  }
+  return NextResponse.json({ error }, { status })
+}
 
 export default async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl
@@ -12,7 +23,11 @@ export default async function proxy(req: NextRequest) {
     let apiSession: Awaited<ReturnType<typeof getMiddlewareSession>> = null
 
     if (policy.access === "authenticated" || policy.access === "role") {
-      apiSession = await getMiddlewareSession(req)
+      try {
+        apiSession = await getMiddlewareSession(req)
+      } catch {
+        return NextResponse.json({ error: "Please try again shortly" }, { status: 503 })
+      }
       if (!apiSession?.user) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
       }
@@ -33,21 +48,25 @@ export default async function proxy(req: NextRequest) {
       }
     }
 
-    const rateLimit = await enforceRateLimit({
-      req,
-      pathname,
-      method: req.method,
-      profile: policy.rateProfile,
-      session: apiSession,
-    })
+    let rateLimit
+    try {
+      rateLimit = isAuthMutation(pathname, req.method)
+        ? await enforceAuthLimit(pathname.replace(/\/$/, ""), authClientIdentity(req), 20, 60_000)
+        : await enforceRateLimit({
+          req, pathname, method: req.method, profile: policy.rateProfile, session: apiSession,
+          sharedFallback: apiSession
+            ? (identity, limit, durationMs) => enforceAuthLimit("protected-api", identity, limit, durationMs)
+            : undefined,
+        })
+    } catch {
+      console.warn("Shared API rate limiter unavailable")
+      return rateLimitError(req, 503, "Please try again shortly")
+    }
     if (!rateLimit.success) {
       const retryAfter = rateLimit.reset
         ? Math.max(1, Math.ceil((rateLimit.reset - Date.now()) / 1000))
         : 60
-      const response = NextResponse.json(
-        { error: "Too many requests" },
-        { status: 429 }
-      )
+      const response = rateLimitError(req, 429, "Too many requests")
       response.headers.set("Retry-After", String(retryAfter))
       return response
     }
@@ -58,6 +77,15 @@ export default async function proxy(req: NextRequest) {
       response.headers.set("X-RateLimit-Remaining", String(rateLimit.remaining ?? 0))
     }
     return response
+  }
+
+  const adminRoute = pathname.startsWith("/admin")
+  const checkoutRoute = pathname.startsWith("/checkout")
+  const accountRoute = pathname.startsWith("/account")
+  const authPage = pathname.startsWith("/sign-in") || pathname.startsWith("/sign-up")
+  const dashboard = pathname === "/dashboard" || pathname === "/dashboard/"
+  if (!adminRoute && !checkoutRoute && !accountRoute && !authPage && !dashboard && pathname !== ROOT) {
+    return NextResponse.next()
   }
 
   let session: Awaited<ReturnType<typeof getMiddlewareSession>>
@@ -72,15 +100,10 @@ export default async function proxy(req: NextRequest) {
   const isAuthenticate = !!session?.user // Check if the session has a user
   const userRole = session?.user?.role // Extract user role from session
 
-  // Admin protected routes
-  const adminRoute = pathname.startsWith("/admin")
-  const checkoutRoute = pathname.startsWith("/checkout")
-  const accountRoute = pathname.startsWith("/account") // New: account routes
-
   const isAdminOrSupervisor = userRole === "admin" || userRole === "supervisor"
 
   // Legacy/wrong URL from older clients — dashboard lives under /admin/dashboard
-  if (pathname === "/dashboard" || pathname === "/dashboard/") {
+  if (dashboard) {
     if (!isAuthenticate) {
       return NextResponse.redirect(new URL(LOGIN, req.url))
     }
@@ -129,7 +152,7 @@ export default async function proxy(req: NextRequest) {
   // Redirect logged-in users away from auth pages
   if (
     isAuthenticate &&
-    (pathname.startsWith("/sign-in") || pathname.startsWith("/sign-up"))
+    authPage
   ) {
     return NextResponse.redirect(new URL("/", req.url)) // Or ROOT
   }

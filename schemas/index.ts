@@ -1,15 +1,7 @@
 import * as z from "zod"
+import { CustomerNameSchema } from "@/lib/validations/auth"
 
-export const LoginSchema = z.object({
-  email: z.string().email({ message: "Email is required!" }),
-  password: z.string().min(1, { message: "Password is required!" }),
-})
-
-export const RegisterSchema = z.object({
-  name: z.string().min(1, { message: "Name is required!" }),
-  email: z.string().email({ message: "Email is required!" }),
-  password: z.string().min(8, { message: "Minimum 8 characters!" }),
-})
+export { LoginSchema } from "@/lib/validations/auth"
 
 const phoneRegex = new RegExp(
   /^([+]?[\s0-9]+)?(\d{3}|[(]?[0-9]+[)])?([-]?[\s]?[0-9])+$/
@@ -37,15 +29,7 @@ const schema = z.object({
 
 export const CheckoutSchema = z
   .object({
-    name: z
-      .string()
-      .min(1, "Name is required")
-      .min(2, "Name must be at least 2 characters")
-      .max(100, "Name must not exceed 100 characters")
-      .regex(
-        /^[a-zA-Z\s'-]+$/,
-        "Name can only contain letters, spaces, hyphens, and apostrophes"
-      ),
+    name: CustomerNameSchema,
 
     phone: z
       .string()
@@ -415,14 +399,7 @@ export const UpdateRiderSchema = z.object({
   gender: z.string().optional(),
 })
 
-export const StaffSchema = z.object({
-  fullName: z.string().min(1, { message: "Name is required!" }),
-  jobTitle: z.string().min(1, { message: "Job Title is required!" }),
-  role: z.string().min(1, { message: "Role is required!" }),
-  email: z.string().email().or(z.literal("")).optional(),
-  phone: z.string().regex(phoneRegex, "Invalid Number!"),
-  newOrderAlerts: z.boolean().optional(),
-})
+export { StaffFormSchema as StaffSchema } from "@/lib/validations/admin-contact"
 
 export const EditNotesSchema = z.object({
   specialNotes: z.string().optional(),

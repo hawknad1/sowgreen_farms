@@ -1,6 +1,7 @@
 import prisma from "@/lib/prismadb"
 import { NextResponse } from "next/server"
 import { requireRole } from "@/lib/api/authz"
+import { customerUserFields } from "@/lib/api/customer-fields"
 
 export async function GET(req: Request) {
   try {
@@ -8,7 +9,7 @@ export async function GET(req: Request) {
     if (!roleResult.ok) return roleResult.response
 
     const customer = await prisma.customer.findMany({
-      include: { orders: true, shippingAddresses: true, user: true },
+      include: { orders: true, shippingAddresses: true, user: { select: customerUserFields } },
     })
     return NextResponse.json(customer, { status: 200 })
   } catch (error) {
@@ -36,7 +37,7 @@ export async function POST(req: Request) {
       include: {
         shippingAddresses: true, // Include shipping addresses in the response
         orders: true,
-        user: true,
+        user: { select: customerUserFields },
       },
     })
 

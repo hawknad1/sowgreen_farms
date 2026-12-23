@@ -14,13 +14,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { formatCurrency } from "@/lib/utils"
-import Link from "next/link"
-import { UserDetailType } from "@/types"
+import type { CustomerRow } from "./page"
 import UpdateBalanceDialog from "./UpdatedBalanceDialog"
 
 export const createCustomerColumns = (
+  onSort: () => void,
   onBalanceUpdated: (customerId: string, balance: number) => void,
-): ColumnDef<UserDetailType>[] => [
+): ColumnDef<CustomerRow>[] => [
   {
     id: "select",
     header: ({ table }) => (
@@ -48,18 +48,18 @@ export const createCustomerColumns = (
   },
   {
     accessorKey: "name",
-    header: ({ column }) => {
+    header: () => {
       return (
         <Button
           variant="ghost"
-          onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
+          onClick={onSort}
         >
           Customer Name
           <ArrowUpDown className="ml-2 h-4 w-4" />
         </Button>
       )
     },
-    cell: ({ row }) => <div>{row.getValue("name")}</div>,
+    cell: ({ row }) => <div>{row.original.name || "—"}</div>,
   },
   {
     accessorKey: "email",
@@ -83,7 +83,7 @@ export const createCustomerColumns = (
     header: "Phone",
     cell: ({ row }) => {
       const orders = row.original.orders ?? []
-      const phone = orders[0]?.shippingAddress?.phone || "N/A"
+      const phone = orders[0]?.shippingAddress?.phone || row.original.phone || "N/A"
       return <div>{phone}</div>
     },
   },
@@ -109,6 +109,7 @@ export const createCustomerColumns = (
     enableHiding: false,
     cell: ({ row }) => {
       const customer = row.original
+      if (customer.role !== "user") return null
 
       return (
         <DropdownMenu modal={false}>
@@ -131,16 +132,6 @@ export const createCustomerColumns = (
               </DropdownMenuItem>
             </div>
 
-            {/* <Link href={`/admin/customers/${customer.email}`}>
-              <Button
-                className="bg-black text-white"
-                // onClick={() =>
-                //   router.push(`/admin/customers/${customer.email}`)
-                // }
-              >
-                Customer Details
-              </Button>
-            </Link> */}
           </DropdownMenuContent>
         </DropdownMenu>
       )

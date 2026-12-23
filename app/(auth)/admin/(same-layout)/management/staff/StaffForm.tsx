@@ -11,7 +11,8 @@ import {
   FormMessage,
 } from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
-import { zodResolver } from "@hookform/resolvers/zod"
+import { formResolver } from "@/lib/form-resolver"
+import { toE164Ghana } from "@/lib/pickup"
 import { useForm } from "react-hook-form"
 import { z } from "zod"
 import { StaffSchema } from "@/schemas"
@@ -39,7 +40,7 @@ const StaffForm = () => {
 
   // React Hook Form setup
   const form = useForm<StaffFormValues>({
-    resolver: zodResolver(StaffSchema),
+    resolver: formResolver(StaffSchema),
     defaultValues: {
       fullName: "",
       jobTitle: "",
@@ -54,9 +55,7 @@ const StaffForm = () => {
   const onSubmit = async (values: StaffFormValues) => {
     setIsSaving(true)
     const firstName = values.fullName.split(" ")[0]
-    const formattedPhone = values.phone.replace(/^0/, "+233")
-
-    const convertedWhatsapp = values.phone.slice(1)
+    const formattedPhone = toE164Ghana(values.phone) ?? values.phone.replace(/[^\d+]/g, "")
     try {
       // Save staff data
       const staffResponse = await fetch("/api/management/staff", {
@@ -77,7 +76,7 @@ const StaffForm = () => {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            userWhatsAppNumber: `whatsapp:+233${convertedWhatsapp}`,
+            userWhatsAppNumber: `whatsapp:${formattedPhone}`,
             name: values.fullName,
             conversationSid: sowgreenFarm_Con_Sid,
           }),
@@ -104,7 +103,7 @@ const StaffForm = () => {
       toast.success("Staff added successfully")
       setTimeout(() => window.location.reload(), 1500)
     } catch (error) {
-      console.error("Error adding staff:", error)
+      toast.error(error instanceof Error ? error.message : "Could not add staff")
     } finally {
       setIsSaving(false)
     }
@@ -220,7 +219,7 @@ const StaffForm = () => {
                 <FormControl>
                   <Input
                     placeholder="Enter email"
-                    aria-label="Phone"
+                    autoComplete="email"
                     {...field}
                   />
                 </FormControl>

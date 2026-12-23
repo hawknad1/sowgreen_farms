@@ -3,6 +3,7 @@ import { parseJsonWithSchema } from "@/lib/api/validation"
 import prisma from "@/lib/prismadb"
 import { NextResponse } from "next/server"
 import { z } from "zod"
+import { customerUserFields } from "@/lib/api/customer-fields"
 
 const identifierFields = {
   email: z.string().email().optional(),
@@ -55,6 +56,7 @@ export async function POST(req: Request) {
           increment: amount,
         },
       },
+      select: customerUserFields,
     })
 
     return NextResponse.json(
@@ -136,6 +138,7 @@ export async function PUT(req: Request) {
       data: {
         balance: parseFloat(updatedBalance.toFixed(2)),
       },
+      select: customerUserFields,
     })
 
     return NextResponse.json(

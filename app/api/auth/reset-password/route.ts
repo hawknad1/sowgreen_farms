@@ -1,71 +1,45 @@
+import { parseJsonWithSchema } from "@/lib/api/validation"
 import prisma from "@/lib/prismadb"
-import { verifyPasswordResetToken } from "@/lib/tokens"
+import { authTokenDigest } from "@/lib/tokens"
+import { NewPasswordSchema, ResetProofSchema } from "@/lib/validations/auth"
+import { Prisma } from "@prisma/client"
 import { hash } from "bcryptjs"
 import { NextResponse } from "next/server"
 import { z } from "zod"
 
-const ResetBodySchema = z.object({
-  token: z.string().min(1, "Token is required"),
-  password: z
-    .string()
-    .min(8, "Password must be at least 8 characters")
-    .max(128, "Password is too long"),
-})
+const schema = z.object({ token: ResetProofSchema, password: NewPasswordSchema })
+const invalidLink = () => NextResponse.json({ error: "This reset link is invalid, expired, or already used" }, { status: 400 })
 
 export async function POST(request: Request) {
-  let body: unknown
-  try {
-    body = await request.json()
-  } catch {
-    return NextResponse.json({ message: "Invalid JSON body" }, { status: 400 })
-  }
-
-  const parsed = ResetBodySchema.safeParse(body)
-  if (!parsed.success) {
-    const fe = parsed.error.flatten().fieldErrors
-    const msg =
-      fe.password?.[0] ?? fe.token?.[0] ?? "Invalid input"
-    return NextResponse.json({ message: msg }, { status: 400 })
-  }
-
+  const parsed = await parseJsonWithSchema(request, schema)
+  if (!parsed.ok) return parsed.response
   const { token, password } = parsed.data
+  // Previously issued UUID reset links remain usable until they expire.
+  const storedToken = token.length === 64 ? authTokenDigest(token) : token
 
   try {
-    // Verify token
-    const verifiedToken = await verifyPasswordResetToken(token)
-
-    if (!verifiedToken) {
-      return NextResponse.json(
-        { message: "Invalid or expired token" },
-        { status: 400 }
-      )
-    }
-
-    // Hash new password
-    const hashedPassword = await hash(password, 10)
-
-    // Update user hashedPassword
-    await prisma.user.update({
-      where: { email: verifiedToken.email },
-      data: {
-        hashedPassword: hashedPassword,
-      },
+    const proof = await prisma.passwordResetToken.findUnique({ where: { token: storedToken } })
+    if (!proof || proof.expires <= new Date()) return invalidLink()
+    const hashedPassword = await hash(password, 12)
+    const changed = await prisma.$transaction(async (tx) => {
+      const changedAt = new Date()
+      const claimed = await tx.passwordResetToken.deleteMany({
+        where: { id: proof.id, token: storedToken, expires: { gt: changedAt } },
+      })
+      if (claimed.count !== 1) return false
+      const updated = await tx.user.updateMany({
+        where: { email: proof.email },
+        data: { hashedPassword, passwordChangedAt: changedAt },
+      })
+      await tx.passwordResetToken.deleteMany({ where: { email: proof.email } })
+      return updated.count === 1
     })
-
-    // Delete all reset tokens for this user
-    await prisma.passwordResetToken.deleteMany({
-      where: { email: verifiedToken.email },
-    })
-
-    return NextResponse.json(
-      { message: "Password updated successfully" },
-      { status: 200 }
-    )
+    if (!changed) return invalidLink()
+    console.info("Account password reset completed")
+    return NextResponse.json({ message: "Password updated. Sign in with your new password." })
   } catch (error) {
-    console.error("Reset password error:", error)
-    return NextResponse.json(
-      { message: "Something went wrong" },
-      { status: 500 }
-    )
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") return invalidLink()
+    console.warn("Password reset failed")
+    return NextResponse.json({ error: "Could not reset the password. Please try again." }, { status: 503 })
   }
 }

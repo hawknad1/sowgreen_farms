@@ -1,5 +1,7 @@
 "use client"
 
+import { CustomerNameSchema } from "@/lib/validations/auth"
+
 import { Avatar } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -84,12 +86,17 @@ export default function ProfileClient({ profile }: { profile: AccountProfile }) 
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault()
+    const name = CustomerNameSchema.safeParse(form.name)
+    if (!name.success) {
+      toast.error(name.error.issues[0].message)
+      return
+    }
     setSaving(true)
     try {
       const response = await fetch("/api/account/profile", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify({ ...form, name: name.data }),
       })
       const result = (await response
         .json()

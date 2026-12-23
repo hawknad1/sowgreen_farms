@@ -16,6 +16,7 @@ export const API_ROUTE_POLICIES: ApiRoutePolicy[] = [
   { pattern: /^\/api\/auth\/forgot-password$/, methods: ["POST"], access: "public", rateProfile: "strict" },
   { pattern: /^\/api\/auth\/reset-password$/, methods: ["POST"], access: "public", rateProfile: "strict" },
   { pattern: /^\/api\/auth\/register$/, methods: ["POST"], access: "public", rateProfile: "strict" },
+  { pattern: /^\/api\/auth\/verify-email$/, methods: ["POST"], access: "public", rateProfile: "strict" },
   { pattern: /^\/api\/register$/, methods: ["POST"], access: "public", rateProfile: "strict" },
   // Keep generic auth catch-all after specific auth routes.
   { pattern: /^\/api\/auth\/.*$/, methods: METHOD_ALL, access: "public", rateProfile: "strict" },

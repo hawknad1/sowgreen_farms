@@ -1,10 +1,18 @@
-import NextAuth from "next-auth"
+import NextAuth, { CredentialsSignin } from "next-auth"
 import { PrismaAdapter } from "@auth/prisma-adapter"
 import prisma from "./lib/prismadb"
 import Google from "next-auth/providers/google"
 import Credentials from "next-auth/providers/credentials"
 import bcrypt from "bcryptjs"
 import authConfig from "./auth.config"
+import { enforceAuthLimit } from "@/lib/api/auth-rate-limit"
+import { authAccountSelect, authThrottleEmail, findAuthAccount, hasAuthSessionVersion } from "@/lib/auth-account"
+import { CustomerNameSchema, LoginSchema } from "@/lib/validations/auth"
+
+const dummyPasswordHash = "$2b$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi"
+
+class LoginUnavailable extends CredentialsSignin { code = "temporarily_unavailable" }
+class LoginThrottled extends CredentialsSignin { code = "try_again_later" }
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   ...authConfig,
@@ -31,77 +39,68 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         },
       },
       authorize: async (credentials) => {
-        if (!credentials?.email || !credentials?.password) {
-          return null
+        const parsed = LoginSchema.safeParse(credentials)
+        if (!parsed.success) return null
+        const { email, password } = parsed.data
+        let allowed
+        try {
+          allowed = await enforceAuthLimit("password-login", authThrottleEmail(email), 8, 15 * 60_000)
+        } catch {
+          console.warn("Account login limiter unavailable")
+          throw new LoginUnavailable()
         }
+        if (!allowed.success) throw new LoginThrottled()
+        const existingUser = await findAuthAccount(email)
+        const passwordMatch = await bcrypt.compare(password, existingUser?.hashedPassword ?? dummyPasswordHash)
+        if (!existingUser?.hashedPassword || !passwordMatch) return null
 
-        const existingUser = await prisma.user.findUnique({
-          where: {
-            email: credentials.email as string,
-          },
-        })
-
-        if (!existingUser) {
-          return null
-        }
-
-        const passwordMatch = await bcrypt.compare(
-          credentials.password as string,
-          existingUser.hashedPassword
-        )
-
-        if (!passwordMatch) {
-          return null
-        }
-
-        // Return user with role included
         return {
           id: existingUser.id,
           name: existingUser.name,
           email: existingUser.email,
           balance: existingUser.balance,
           role: existingUser.role, // Include role here
+          passwordVersion: existingUser.passwordChangedAt?.getTime(),
         }
       },
     }),
-    Google,
+    Google({
+      profile(profile) {
+        const name = CustomerNameSchema.safeParse(profile.name)
+        return {
+          id: profile.sub,
+          email: profile.email,
+          name: name.success ? name.data : null,
+          image: profile.picture,
+        }
+      },
+    }),
   ],
   useSecureCookies: process.env.NODE_ENV === "production",
   trustHost: true,
   callbacks: {
-    async jwt({ token, user, trigger }) {
-      if (user?.email) {
-        const dbUser = await prisma.user.findUnique({
-          where: { email: user.email },
-          select: { id: true, role: true, balance: true, name: true },
-        })
-        if (dbUser) {
-          token.id = dbUser.id
-          token.role = dbUser.role
-          token.balance = dbUser.balance
-          token.email = user.email
-          token.name = dbUser.name ?? user.name ?? token.name
-        } else {
-          token.id = user.id as string
-          token.role = (user as { role?: string }).role ?? "user"
-          token.balance = (user as { balance?: number }).balance ?? 0
-          token.email = user.email as string
-          token.name = user.name as string
-        }
-      }
+    async signIn({ account, profile }) {
+      return account?.provider !== "google" || profile?.email_verified === true
+    },
+    async jwt({ token, user, account }) {
+      const id = user?.id ?? token.id ?? token.sub
+      if (typeof id !== "string" || !/^[a-f\d]{24}$/i.test(id)) return null
+      const dbUser = await prisma.user.findUnique({ where: { id }, select: authAccountSelect })
+      if (!dbUser?.email) return null
 
-      if (trigger === "update" && token.email) {
-        const dbUser = await prisma.user.findUnique({
-          where: { email: token.email as string },
-          select: { role: true, balance: true, name: true },
-        })
-        if (dbUser) {
-          token.role = dbUser.role
-          token.balance = dbUser.balance
-          token.name = dbUser.name ?? token.name
-        }
-      }
+      const version = user
+        ? account?.provider === "credentials"
+          ? (user as { passwordVersion?: number }).passwordVersion
+          : dbUser.passwordChangedAt?.getTime()
+        : token.passwordVersion
+      if (!hasAuthSessionVersion(version, dbUser.passwordChangedAt)) return null
 
+      token.passwordVersion = version
+      token.id = dbUser.id
+      token.email = dbUser.email
+      token.role = dbUser.role
+      token.balance = dbUser.balance
+      token.name = dbUser.name
       return token
     },
     async session({ session, token }) {
