@@ -12,7 +12,6 @@ import {
 } from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
 import { formResolver } from "@/lib/form-resolver"
-import { toE164Ghana } from "@/lib/pickup"
 import { useForm } from "react-hook-form"
 import { z } from "zod"
 import { StaffSchema } from "@/schemas"
@@ -35,9 +34,6 @@ type StaffFormValues = z.infer<typeof StaffSchema>
 const StaffForm = () => {
   const [isSaving, setIsSaving] = useState(false)
 
-  const sowgreenFarm_Con_Sid =
-    process.env.NEXT_PUBLIC_TWILIO_CONVERSATIONS_SID_SOWGREEN_FARMS
-
   // React Hook Form setup
   const form = useForm<StaffFormValues>({
     resolver: formResolver(StaffSchema),
@@ -54,8 +50,6 @@ const StaffForm = () => {
   // Form submission handler
   const onSubmit = async (values: StaffFormValues) => {
     setIsSaving(true)
-    const firstName = values.fullName.split(" ")[0]
-    const formattedPhone = toE164Ghana(values.phone) ?? values.phone.replace(/[^\d+]/g, "")
     try {
       // Save staff data
       const staffResponse = await fetch("/api/management/staff", {
@@ -64,47 +58,14 @@ const StaffForm = () => {
         body: JSON.stringify(values),
       })
 
-      if (!staffResponse.ok) {
-        const errorData = await staffResponse.json()
-        throw new Error(errorData.error || "Failed to save staff")
-      }
-
-      // Create WhatsApp participant
-      const conversationResponse = await fetch(
-        "/api/whatsapp/conversations/add-participants",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            userWhatsAppNumber: `whatsapp:${formattedPhone}`,
-            name: values.fullName,
-            conversationSid: sowgreenFarm_Con_Sid,
-          }),
-        }
-      )
-
-      if (!conversationResponse.ok) {
-        const errorData = await conversationResponse.json()
-        throw new Error(
-          errorData.error || "Failed to create WhatsApp participant"
-        )
-      }
-
-      await fetch("/api/whatsapp/messages/send-greetings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ to: formattedPhone, name: firstName }),
-      })
-
-      // const newStaff = await response.json()
-      // setStaff((prev) => [...prev, newStaff])
-      form.reset() // Reset form fields
-
-      toast.success("Staff added successfully")
-      setTimeout(() => window.location.reload(), 1500)
+      const result = await staffResponse.json()
+      if (!staffResponse.ok) throw new Error(result.error || "Failed to save staff")
+      form.reset()
+      if (result.warning) toast("Staff saved. " + result.warning)
+      else toast.success("Staff added successfully")
+      setTimeout(() => window.location.reload(), result.warning ? 4000 : 1200)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not add staff")
-    } finally {
       setIsSaving(false)
     }
   }

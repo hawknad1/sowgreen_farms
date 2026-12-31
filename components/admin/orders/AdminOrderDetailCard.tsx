@@ -1,6 +1,7 @@
 "use client"
 
 import React, { useCallback, useEffect, useState } from "react"
+import ConfirmationReport from "./ConfirmationReport"
 import DisplayOrder from "./DisplayOrder"
 import StatusPopup from "./StatusPopup"
 import DeleteOrderDialog from "./dialogs/DeleteOrderDialog"
@@ -510,6 +511,7 @@ const AdminOrderDetailCard = ({ orders }: { orders: Order }) => {
 
                 <Separator className="my-4" />
 
+                <ConfirmationReport key={orders.id} orderId={orders.id} />
                 {/* Order Summary */}
                 <div>
                   <h3 className="text-lg font-bold mb-2">Order Summary</h3>

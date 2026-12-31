@@ -470,6 +470,29 @@ model Staff {
   role     String?
   email    String?
   newOrderAlerts Boolean?
+  greetingSid String?
+  greetingStatus String?
+}
+
+// One short-lived lease serializes staff edits across application instances.
+model StaffWriteLock {
+  id String @id @map("_id")
+  owner String
+  expiresAt DateTime
+}
+
+model OrderNotification {
+  id String @id @map("_id")
+  orderId String @db.ObjectId
+  orderVersion DateTime?
+  attempts Int @default(0)
+  recipient String
+  kind String
+  messageSid String?
+  status String
+  createdAt DateTime @default(now())
+
+  @@index([orderId])
 }
 
 model Contact {

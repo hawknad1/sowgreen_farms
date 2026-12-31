@@ -1,86 +1,22 @@
-import { auth } from "@/auth"
 import prisma from "@/lib/prismadb"
 import { NextResponse } from "next/server"
-import { parseJsonWithSchema } from "@/lib/api/validation"
-import { StaffBodySchema } from "@/lib/validations/admin-contact"
+import { requireRole } from "@/lib/api/authz"
+import { changeStaff } from "@/lib/api/staff"
+import { inspectStaffConversation } from "@/lib/twilio/staff"
 
-export async function POST(req: Request) {
-  const session = await auth()
-  if (!session) {
-    return NextResponse.json(
-      { error: "Unauthorized - You must be logged in" },
-      { status: 401 }
-    )
-  }
-
-  // 2. Check user role (if you have admin/users distinction)
-  const user = await prisma.user.findUnique({
-    where: { email: session.user?.email },
-  })
-
-  if (user?.role !== "admin" && user?.role !== "supervisor") {
-    // Add this if you want admin-only access
-    return NextResponse.json(
-      { error: "Forbidden - You don't have permission" },
-      { status: 403 }
-    )
-  }
-
-  const parsed = await parseJsonWithSchema(req, StaffBodySchema)
-  if (!parsed.ok) return parsed.response
-  const { fullName, jobTitle, email, role, phone, newOrderAlerts } = parsed.data
-
-  try {
-    const newStaff = await prisma.staff.create({
-      data: {
-        fullName,
-        jobTitle,
-        role,
-        phone,
-        email,
-        newOrderAlerts: newOrderAlerts === true,
-      },
-    })
-    return NextResponse.json(newStaff, { status: 201 })
-  } catch (error) {
-    console.log("Error adding rider:", error)
-    return NextResponse.json(
-      { message: "Internal server error" },
-      { status: 500 }
-    )
-  }
+export async function POST(request: Request) {
+  return changeStaff(request)
 }
 
-export async function GET(req: Request) {
-  const session = await auth()
-  if (!session) {
-    return NextResponse.json(
-      { error: "Unauthorized - You must be logged in" },
-      { status: 401 }
-    )
-  }
-
-  // 2. Check user role (if you have admin/users distinction)
-  const user = await prisma.user.findUnique({
-    where: { email: session.user?.email },
-  })
-
-  if (user?.role !== "admin" && user?.role !== "supervisor") {
-    // Add this if you want admin-only access
-    return NextResponse.json(
-      { error: "Forbidden - You don't have permission" },
-      { status: 403 }
-    )
-  }
-
+export async function GET(request: Request) {
+  const role = await requireRole(["admin", "supervisor"])
+  if (!role.ok) return role.response
   try {
-    const staff = await prisma.staff.findMany()
-    return NextResponse.json(staff, { status: 200 })
-  } catch (error) {
-    console.log(error)
-    return NextResponse.json(
-      { message: "Couldnt fetch list of staff" },
-      { status: 500 }
-    )
+    if (new URL(request.url).searchParams.get("whatsapp") === "check") {
+      return NextResponse.json(await inspectStaffConversation())
+    }
+    return NextResponse.json(await prisma.staff.findMany({ omit: { greetingSid: true } }))
+  } catch {
+    return NextResponse.json({ error: "Could not load staff or WhatsApp status." }, { status: 503 })
   }
 }

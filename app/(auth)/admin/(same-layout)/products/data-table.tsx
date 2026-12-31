@@ -2,14 +2,9 @@
 
 import * as React from "react"
 import {
-  ColumnFiltersState,
-  SortingState,
   VisibilityState,
   flexRender,
   getCoreRowModel,
-  getFilteredRowModel,
-  getPaginationRowModel,
-  getSortedRowModel,
   useReactTable,
 } from "@tanstack/react-table"
 import { ChevronDown } from "lucide-react"
@@ -30,42 +25,60 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { columns } from "./columns"
-import { Product } from "@/types"
-import DataSkeletons from "@/components/skeletons/DataSkeletons"
-import Export from "@/components/admin/Export"
-import { AddProductModal } from "./AddProductModal"
+import type { AdminProduct } from "@/types/admin-product"
+import { useRouter } from "next/navigation"
+import { Dialog, DialogTrigger } from "@/components/ui/dialog"
+import { SquaresPlusIcon } from "@heroicons/react/20/solid"
 import ExportProductList from "./ExportProductList"
 
+const AddProductModal = React.lazy(() => import("./AddProductModal"))
+
 interface ProductProps {
-  products: Product[]
-  loading: boolean
+  products: (AdminProduct & { id: string })[]
+  page: number
+  pages: number
+  total: number
+  query: string
+  sort: "asc" | "desc"
 }
 
-const ProductDataTable = ({ products, loading }: ProductProps) => {
-  const [sorting, setSorting] = React.useState<SortingState>([])
-  const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>(
-    []
-  )
+const ProductDataTable = ({ products, page, pages, total, query, sort }: ProductProps) => {
+  const router = useRouter()
+  const [pending, startTransition] = React.useTransition()
+  const [open, setOpen] = React.useState(false)
+  const [filter, setFilter] = React.useState(query)
+  const sorting = [{ id: "title", desc: sort === "desc" }]
+
+  const navigate = React.useCallback((nextPage: number, q: string, direction: string) => {
+    const params = new URLSearchParams({page: String(nextPage), q, sort: direction})
+    startTransition(() => router.replace("/admin/products?" + params, { scroll: false }))
+  }, [router])
+
+  React.useEffect(() => {
+    if (filter.trim() === query) return
+    const timer = setTimeout(() => navigate(1, filter.trim(), sort), 300)
+    return () => clearTimeout(timer)
+  }, [filter, query, sort, navigate])
+
   const [columnVisibility, setColumnVisibility] =
     React.useState<VisibilityState>({})
   const [rowSelection, setRowSelection] = React.useState<
     Record<string, boolean>
   >({})
 
-  const table = useReactTable<Product>({
+  const table = useReactTable({
     data: products,
     columns,
-    onSortingChange: setSorting,
-    onColumnFiltersChange: setColumnFilters,
+    getRowId: (product) => product.id,
+    manualPagination: true,
+    manualFiltering: true,
+    manualSorting: true,
+    onSortingChange: () => navigate(1, filter.trim(), sort === "asc" ? "desc" : "asc"),
     getCoreRowModel: getCoreRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
     onColumnVisibilityChange: setColumnVisibility,
     onRowSelectionChange: setRowSelection,
     state: {
       sorting,
-      columnFilters,
       columnVisibility,
       rowSelection,
     },
@@ -76,10 +89,9 @@ const ProductDataTable = ({ products, loading }: ProductProps) => {
       <div className="flex items-center py-4 gap-x-5 top-0 sticky inset-0 z-10 bg-white shadow-sm">
         <Input
           placeholder="Filter products..."
-          value={(table.getColumn("title")?.getFilterValue() as string) ?? ""}
-          onChange={(event) =>
-            table.getColumn("title")?.setFilterValue(event.target.value)
-          }
+          value={filter}
+          maxLength={120}
+          onChange={(event) => setFilter(event.target.value)}
           className="max-w-sm"
           aria-label="Filter products"
         />
@@ -105,11 +117,23 @@ const ProductDataTable = ({ products, loading }: ProductProps) => {
               ))}
           </DropdownMenuContent>
         </DropdownMenu>
-        <AddProductModal />
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogTrigger asChild>
+            <Button variant="secondary" className="flex gap-x-2 text-xs md:text-base">
+              <SquaresPlusIcon className="h-4 w-4" />
+              Add Product
+            </Button>
+          </DialogTrigger>
+          {open && (
+            <React.Suspense fallback={<span role="status">Opening form…</span>}>
+              <AddProductModal onSaved={() => { setOpen(false); router.refresh() }} />
+            </React.Suspense>
+          )}
+        </Dialog>
 
         <ExportProductList />
       </div>
-      <div className="rounded-md border">
+      <div aria-busy={pending} className="rounded-md border aria-busy:opacity-60">
         <Table>
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
@@ -128,13 +152,7 @@ const ProductDataTable = ({ products, loading }: ProductProps) => {
             ))}
           </TableHeader>
           <TableBody>
-            {loading ? (
-              <TableRow>
-                <TableCell colSpan={columns.length} className="h-14">
-                  <DataSkeletons />
-                </TableCell>
-              </TableRow>
-            ) : table.getRowModel().rows.length ? (
+            {table.getRowModel().rows.length ? (
               table.getRowModel().rows.map((row) => (
                 <TableRow
                   key={row.id}
@@ -165,23 +183,22 @@ const ProductDataTable = ({ products, loading }: ProductProps) => {
       </div>
       <div className="flex items-center justify-end space-x-2 py-4">
         <div className="flex-1 text-sm text-muted-foreground">
-          {table.getFilteredSelectedRowModel().rows.length} of{" "}
-          {table.getFilteredRowModel().rows.length} row(s) selected.
+          {total} products · Page {page} of {pages} · {Object.keys(rowSelection).length} selected
         </div>
         <div className="space-x-2">
           <Button
             variant="outline"
             size="sm"
-            onClick={() => table.previousPage()}
-            disabled={!table.getCanPreviousPage()}
+            onClick={() => navigate(page - 1, query, sort)}
+            disabled={pending || filter.trim() !== query || page <= 1}
           >
             Previous
           </Button>
           <Button
             variant="outline"
             size="sm"
-            onClick={() => table.nextPage()}
-            disabled={!table.getCanNextPage()}
+            onClick={() => navigate(page + 1, query, sort)}
+            disabled={pending || filter.trim() !== query || page >= pages}
           >
             Next
           </Button>

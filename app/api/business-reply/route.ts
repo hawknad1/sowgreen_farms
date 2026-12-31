@@ -1,18 +1,16 @@
 import { formatProductLine } from "@/lib/formatters"
 import { cache } from "@/lib/twilio/cache"
 import { NextRequest, NextResponse } from "next/server"
-import twilio from "twilio"
+import client from "@/lib/twilio/twilio"
 import { requireRole } from "@/lib/api/authz"
 
-const accountSid = process.env.TWILIO_ACCOUNT_SID!
-const authToken = process.env.TWILIO_AUTH_TOKEN!
 const whatsappNumber = process.env.TWILIO_WHATSAPP_NUMBER!
 const messagingServiceSid = process.env.TWILIO_MESSAGING_SERVICE_SID!
 const DEBUG = process.env.NODE_ENV !== "production"
 
-const client = twilio(accountSid, authToken)
 
 export async function POST(req: NextRequest) {
+  if (!client) return NextResponse.json({ error: "WhatsApp is disabled or unavailable" }, { status: 503 })
   try {
     const roleResult = await requireRole(["admin", "supervisor"])
     if (!roleResult.ok) return roleResult.response

@@ -4,7 +4,7 @@ import * as React from "react"
 import { ColumnDef } from "@tanstack/react-table"
 import { ArrowUpDown, Eye, MoreHorizontal } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Product } from "@/types"
+import type { AdminProduct } from "@/types/admin-product"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   DropdownMenu,
@@ -14,13 +14,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { useRouter } from "next/navigation" // Ensure router is imported
-import EditPartnerDialog from "../management/partners/EditPartnerDialog"
-import DeletePartnerDialog from "../management/partners/DeletePartnerDialog"
+import { useRouter } from "next/navigation"
 import DeleteProductDialog from "@/components/admin/products/DeleteProductDialog"
 import EditProduct from "@/components/admin/products/EditProduct"
 
-export const columns: ColumnDef<Product>[] = [
+const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "GHS" })
+
+export const columns: ColumnDef<AdminProduct & { id: string }>[] = [
   {
     id: "select",
     header: ({ table }) => (
@@ -76,10 +76,7 @@ export const columns: ColumnDef<Product>[] = [
     cell: ({ row }) => {
       const price = row.original.variants[0]?.price ?? row.original.price
       if (price == null) return <span>—</span>
-      const formattedPrice = new Intl.NumberFormat("en-US", {
-        style: "currency",
-        currency: "GHS", // Currency formatted to GHC
-      }).format(price)
+      const formattedPrice = currency.format(price)
       return <div className="capitalize">{formattedPrice}</div>
     },
   },
@@ -130,11 +127,7 @@ export const columns: ColumnDef<Product>[] = [
       // Ensure both price and quantity are valid numbers before calculation
       const total = !isNaN(price) && !isNaN(quantity) ? price * quantity : 0
 
-      // Format the amount as a currency amount in GHC
-      const formattedTotal = new Intl.NumberFormat("en-US", {
-        style: "currency",
-        currency: "GHC", // Currency formatted to GHC
-      }).format(total)
+      const formattedTotal = currency.format(total)
 
       return <div className="text-right font-medium">{formattedTotal}</div>
     },

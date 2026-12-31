@@ -11,7 +11,7 @@ import {
   DialogTrigger,
 } from "../../ui/dialog"
 import { Button } from "../../ui/button"
-import { useRouter } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import toast from "react-hot-toast"
 import { Product } from "@/types"
 import { Trash2 } from "lucide-react"
@@ -25,6 +25,7 @@ interface Props {
 const DeleteProductDialog = ({ product, children, className }: Props) => {
   const [isDeleting, setIsDeleting] = useState(false)
   const router = useRouter()
+  const pathname = usePathname()
 
   const handleDelete = async () => {
     setIsDeleting(true)
@@ -45,7 +46,8 @@ const DeleteProductDialog = ({ product, children, className }: Props) => {
       }
 
       toast.success(`${product.title} deleted successfully!`)
-      router.replace("/admin/products")
+      if (pathname === "/admin/products") router.refresh()
+      else router.replace("/admin/products")
     } catch (error) {
       toast.error("Error deleting product.")
       console.error("Delete product error:", error)

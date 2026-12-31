@@ -5,16 +5,13 @@ import { parseJsonWithSchema } from "@/lib/api/validation"
 import { sowgreenWorkers } from "@/constants"
 import { formatCurrency } from "@/lib/utils"
 import { NextResponse } from "next/server"
-import twilio from "twilio"
+import client from "@/lib/twilio/twilio"
 import { z } from "zod"
 
-const accountSid = process.env.TWILIO_ACCOUNT_SID!
-const authToken = process.env.TWILIO_AUTH_TOKEN!
 const whatsappNumber = process.env.TWILIO_WHATSAPP_NUMBER! // Twilio WhatsApp Sender Number
 const contentSid = process.env.TWILIO_CONTENT_SID!
 const messagingServiceSid = process.env.TWILIO_MESSAGING_SERVICE_SID!
 
-const client = twilio(accountSid, authToken)
 
 // export async function POST(req: Request) {
 //   const order: Order = await req.json()
@@ -315,10 +312,11 @@ const sendWhatsappSchema = z.union([
 // }
 
 export async function POST(req: Request) {
+  if (!client) return NextResponse.json({ error: "WhatsApp is disabled or unavailable" }, { status: 503 })
   const roleResult = await requireRole(["admin", "supervisor"])
   if (!roleResult.ok) return roleResult.response
 
-  if (!whatsappNumber || !contentSid || !accountSid || !authToken) {
+  if (!whatsappNumber || !contentSid) {
     return NextResponse.json(
       { success: false, error: "WhatsApp service is not configured" },
       { status: 503 },

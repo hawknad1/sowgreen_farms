@@ -1,5 +1,44 @@
 # New-order WhatsApp alerts
 
+## Production rollout
+
+1. Review **Management → Staff** against the authorized production roster.
+   Each distinct valid staff number receives full confirmed orders and customer
+   notes. The new-order alert checkbox only controls short checkout alerts.
+   Only people with the job title **Support Staff** appear as support contacts.
+   The two official Sowgreen numbers are used if no one has that title.
+2. Set `TWILIO_LIVE_ENABLED=true` only in the production deployment.
+   Leave it unset for local builds and preview deployments. Live WhatsApp
+   also requires production Node mode and, on Vercel, the production environment.
+   Production staff writes pause if the switch is off. Use separate databases
+   for development and production. Disabled notifications are never replayed.
+3. Set `TWILIO_STAFF_ONBOARDING_TEMPLATE_SID` to the approved Utility template
+   `sowgreen_staff_access_v1`. Keep `TWILIO_SOWGREEN_GREETINGS_TEMPLATE_SID`
+   as the fallback. Verify the account, token, sender, and the production
+   `TWILIO_WHATSAPP_CONVERSATION_NUMBER` and
+   `NEXT_PUBLIC_TWILIO_CONVERSATIONS_SID_SOWGREEN_FARMS` before building.
+4. Confirm `TWILIO_TEMPLATE_MAP_BASE64` contains home templates 16var through
+   32var and 15var_btn. Check `TWILIO_TEMPLATE_MAP_PICKUP_BASE64` for 14var
+   through 30var and 13var_btn. Check `TWILIO_TEMPLATE_CONTENT_SID_CUSTOMER_NOTES`.
+5. Install dependencies with Prisma generation enabled. With the target
+   `DATABASE_URL` explicitly set in the deployment shell, run
+   `node scripts/ensure-order-notification-index.mjs` before accepting orders.
+   This creates only the order ID index on OrderNotification. The application
+   needs write access to OrderNotification and StaffWriteLock.
+6. Rebuild and deploy. Use **Management → Staff → Check WhatsApp** to review
+   configuration and membership. Template format checks do not prove approval.
+
+## Recovering confirmed-order messages
+
+The order transaction stores one pending entry per recipient and message type.
+After commit, the app sends direct messages and retries a rate-limit rejection
+once. On the order page, **Check WhatsApp delivery** refreshes receipts.
+Use **Resume** for pending entries or **Retry** for confirmed failures after
+correcting the cause. Up to three dispatch attempts are allowed. Recovery
+requires an unchanged confirmed order, a matching recipient and current consent.
+Check Twilio logs for an unresolved Sending or Unknown state before taking any
+further action. The app cannot safely assume that a timed-out request failed.
+
 After checkout saves a new order, Sowgreen sends a short direct WhatsApp alert
 to opted-in Admin and Manager entries in **Management → Staff**. It uses the
 Staff role and saved WhatsApp phone number. Checkout retries for an existing

@@ -2,8 +2,6 @@
 
 import React, { useCallback, useEffect, useState } from "react"
 import {
-  Dialog,
-  DialogTrigger,
   DialogContent,
   DialogHeader,
   DialogTitle,
@@ -35,7 +33,6 @@ import { units } from "@/constants"
 import { SquaresPlusIcon, TrashIcon } from "@heroicons/react/20/solid"
 import CustomCloudinaryUpload from "@/components/CustomCloudinaryUpload"
 import toast from "react-hot-toast"
-import { useRouter } from "next/navigation"
 import { stepOneSchema, stepThreeSchema, stepTwoSchema } from "@/schemas"
 import Image from "next/image"
 import { PartnerType } from "../management/partners/PartnerForm"
@@ -45,7 +42,7 @@ const finalSchema = stepOneSchema.merge(stepTwoSchema).merge(stepThreeSchema)
 
 type FormValues = z.infer<typeof finalSchema>
 
-export const AddProductModal = () => {
+export default function AddProductModal({ onSaved }: { onSaved: () => void }) {
   const [currentStep, setCurrentStep] = useState(1) // Tracks the current step
   const [formData, setFormData] = useState<Partial<FormValues>>({}) // Stores form data across steps
   const [categories, setCategories] = useState([])
@@ -149,7 +146,6 @@ export const AddProductModal = () => {
 
   // Handle form submission
   const handleSubmit = async (data: FormValues) => {
-    console.log({ ...data, imageUrl: productImageUrl }, "data")
     try {
       const res = await fetch("/api/products", {
         method: "POST",
@@ -162,9 +158,8 @@ export const AddProductModal = () => {
       })
 
       if (res.ok) {
-        // router.push("/admin/products")
         toast.success("Product added successfully!")
-        window.location.reload()
+        onSaved()
       } else {
         const errorData = await res.json()
         toast.error(errorData.message || "Failed to add product")
@@ -176,16 +171,6 @@ export const AddProductModal = () => {
   }
 
   return (
-    <Dialog>
-      <DialogTrigger asChild>
-        <Button
-          variant="secondary"
-          className="flex gap-x-2 text-xs md:text-base"
-        >
-          <SquaresPlusIcon className="h-4 w-4" />
-          Add Product
-        </Button>
-      </DialogTrigger>
       <DialogContent className="max-w-3xl p-6 bg-white rounded-lg">
         <DialogHeader>
           <DialogTitle>Multi-Step Product Form</DialogTitle>
@@ -584,6 +569,5 @@ export const AddProductModal = () => {
           </form>
         </Form>
       </DialogContent>
-    </Dialog>
   )
 }

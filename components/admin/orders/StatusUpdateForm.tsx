@@ -22,13 +22,6 @@ import {
 } from "@/components/ui/select"
 import { Order, OrderStatus } from "@/types"
 import { UpdateStatusSchema } from "@/schemas"
-import {
-  sendCustomerNoteGroup,
-  sendOrderConfirmation,
-  sendOrderConfirmationGroup,
-  sendPickupOrderConfirmation,
-  sendPickupOrderConfirmationGroup,
-} from "@/lib/actions/sendWhatsappMessage"
 import { useDispatchRidersStore } from "@/store"
 import { status } from "@/constants"
 import { deductBalance } from "@/lib/actions/deductBalance"
@@ -117,7 +110,6 @@ const StatusUpdateForm: React.FC<StatusUpdateFormProps> = ({
 
   const updateOrder = async (values: z.infer<typeof UpdateStatusSchema>) => {
     setIsSaving(true)
-    let notificationFailures = 0
     try {
       // 1. Prepare dispatch rider data
       const dispatchRider = dispatchRiders.find(
@@ -160,54 +152,8 @@ const StatusUpdateForm: React.FC<StatusUpdateFormProps> = ({
         throw new Error(error.message || "Failed to update order")
       }
 
-      // Refetch the committed order with its related records for notifications.
-      const updatedOrderResponse = await fetch(`/api/orders/${orders.id}`)
-      if (!updatedOrderResponse.ok) {
-        throw new Error("Failed to fetch updated order")
-      }
-      const updatedOrder = await updatedOrderResponse.json()
-
-      if (
-        updatedOrder.status === "confirmed" &&
-        orders.status !== "confirmed"
-      ) {
-        const isHomeDelivery =
-          updatedOrder.shippingAddress?.deliveryMethod?.includes(
-            "Home Delivery"
-          )
-        const notificationPromises = isHomeDelivery
-          ? [
-              sendOrderConfirmation(updatedOrder),
-              sendOrderConfirmationGroup(updatedOrder),
-              sendCustomerNoteGroup(updatedOrder),
-            ]
-          : [
-              sendPickupOrderConfirmation(updatedOrder),
-              sendPickupOrderConfirmationGroup(updatedOrder),
-              sendCustomerNoteGroup(updatedOrder),
-            ]
-
-        const notificationResults = await Promise.allSettled(
-          notificationPromises
-        )
-        notificationFailures = notificationResults.filter(
-          (result) => result.status === "rejected"
-        ).length
-        if (notificationFailures > 0) {
-          console.warn(
-            `${notificationFailures} order notification(s) could not be sent`
-          )
-        }
-      }
-
       closeModal()
       toast.success("Order status updated successfully!")
-      if (notificationFailures > 0) {
-        toast(
-          `Order updated, but ${notificationFailures} WhatsApp notification(s) could not be sent.`,
-          { icon: "⚠️" }
-        )
-      }
       router.refresh()
     } catch (error: any) {
       console.error("Order update error:", error)

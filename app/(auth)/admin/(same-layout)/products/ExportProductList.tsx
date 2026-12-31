@@ -1,16 +1,19 @@
 import { Button } from "@/components/ui/button"
-import { exportProducts } from "@/lib/actions/exports/exportProductList"
+import { useState } from "react"
 
-const ExportProeuctList = () => {
+const ExportProductList = () => {
+  const [busy, setBusy] = useState(false)
   const handleExport = async () => {
     try {
-      // Fetch products from your API endpoint
-      const response = await fetch("/api/products?view=inventory")
+      setBusy(true)
+      const [response, { exportProducts }] = await Promise.all([
+        fetch("/api/products?view=inventory", {cache:"no-store"}),
+        import("@/lib/actions/exports/exportProductList"),
+      ])
       if (!response.ok) {
         throw new Error("Failed to fetch products")
       }
       const products = await response.json()
-      console.log(products, "PRODUCTS")
 
       // Generate the Excel file
       const buffer = await exportProducts(products)
@@ -32,10 +35,12 @@ const ExportProeuctList = () => {
     } catch (error) {
       console.error("Error exporting products:", error)
       alert("Failed to export products")
+    } finally {
+      setBusy(false)
     }
   }
 
-  return <Button onClick={handleExport}>Export</Button>
+  return <Button disabled={busy} onClick={handleExport}>{busy ? "Exporting…" : "Export"}</Button>
 }
 
-export default ExportProeuctList
+export default ExportProductList

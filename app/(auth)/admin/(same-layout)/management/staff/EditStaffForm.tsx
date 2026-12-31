@@ -56,15 +56,15 @@ const EditStaffForm = ({ staff }: Props) => {
         throw new Error(body.error ?? body.message ?? "Could not update staff")
       }
 
-      window.location.reload()
+      const result = await res.json()
+      if (result.warning) toast("Staff updated. " + result.warning)
+      setTimeout(() => window.location.reload(), result.warning ? 4000 : 0)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not update staff")
-    } finally {
       setIsSaving(false)
     }
   }
 
-  // updateProduct(values)
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-8">

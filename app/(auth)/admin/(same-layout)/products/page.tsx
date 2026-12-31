@@ -1,41 +1,50 @@
-"use client"
-import React, { useEffect, useState } from "react"
-import dynamic from "next/dynamic"
+import { redirect } from "next/navigation"
+import { requireRole } from "@/lib/api/authz"
+import prisma from "@/lib/prismadb"
+import { adminProductSelect, toAdminProduct } from "@/lib/admin-product"
+import ProductDataTable from "./data-table"
 
-const ProductDataTable = dynamic(() => import("./data-table"), {
-  ssr: false,
-  loading: () => <div className="p-6">Loading products…</div>,
-})
+const pageSize = 10
 
-const AdminProducts = () => {
-  const [products, setProducts] = useState([])
-  const [loading, setLoading] = useState(true)
+export default async function AdminProducts({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string; q?: string; sort?: string }>
+}) {
+  const access = await requireRole(["admin", "supervisor"])
+  if (!access.ok) redirect(access.response.status === 401 ? "/sign-in" : "/")
 
-  useEffect(() => {
-    async function getProductList() {
-      try {
-        const res = await fetch("/api/products?view=inventory", {
-          method: "GET",
-          cache: "no-store",
-        })
+  const params = await searchParams
+  const query = typeof params.q === "string" ? params.q.trim().slice(0, 120) : ""
+  const sort = params.sort === "desc" ? "desc" : "asc"
+  const requested = Number(params.page)
+  const page = Number.isSafeInteger(requested) && requested > 0 && requested <= 1000000 ? requested : 1
+  const where = query ? { title: { contains: query, mode: "insensitive" as const } } : {}
 
-        if (res.ok) {
-          const products = await res.json()
-          setProducts(products)
-          setLoading(false)
-        }
-      } catch (error) {
-        console.log(error)
-      }
-    }
-    getProductList()
-  }, [])
+  const [rows, total] = await Promise.all([
+    prisma.product.findMany({
+      where,
+      orderBy: { title: sort },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      select: adminProductSelect,
+    }),
+    prisma.product.count({ where }),
+  ])
+
+  const pages = Math.max(1, Math.ceil(total / pageSize))
+  if (page > pages) {
+    redirect("/admin/products?" + new URLSearchParams({ page: String(pages), q: query, sort }))
+  }
 
   return (
-    <div className="h-screen">
-      <ProductDataTable products={products} loading={loading} />
-    </div>
+    <ProductDataTable
+      products={rows.map(toAdminProduct)}
+      query={query}
+      sort={sort}
+      page={page}
+      pages={pages}
+      total={total}
+    />
   )
 }
-
-export default AdminProducts

@@ -1,8 +1,16 @@
 import { formatProductLine } from "./formatProductLine"
 import { truncate } from "./truncate"
 import { formatCurrency } from "../utils"
-import { ProductOrder, Staff } from "@/types"
+import type { Staff } from "@/types"
 import { capitalizeName } from "../capitalizeName"
+
+function publicContacts(staff: Staff[]) {
+  const support = staff.filter(person => person.jobTitle?.trim().toLowerCase() === "support staff")
+  return support.length ? support : [
+    { fullName: "Sowgreen", phone: "0546729407" },
+    { fullName: "Sowgreen", phone: "0544437775" },
+  ]
+}
 
 interface Product {
   quantity: number
@@ -40,9 +48,6 @@ interface Order {
   }
   updatedOrderTotal: number
   creditAppliedTotal: number
-  userWhatsappOptIn: {
-    customerPhone: string
-  }
 }
 
 // export function prepareOrderDetails(
@@ -172,7 +177,7 @@ export function prepareOrderDetails(
   maxProducts: number, // now treated as a MINIMUM row count (pad-only), not a cap
   workers: Staff[]
 ) {
-  // 0) Worker contact info
+  workers = publicContacts(workers)
   const worker_one = workers[0]
     ? `${capitalizeName(workers[0]?.fullName?.split(" ")[0])}: ${workers[0]?.phone}`
     : ""
@@ -288,7 +293,7 @@ export function prepareOrderPickupDetails(
   maxProducts: number,
   workers: Staff[]
 ) {
-  // Prepare worker contact info using passed workers
+  workers = publicContacts(workers)
   const worker_one = workers[0]
     ? `${capitalizeName(workers[0]?.fullName?.split(" ")[0])}: ${
         workers[0]?.phone

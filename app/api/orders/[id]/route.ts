@@ -1,7 +1,7 @@
 import { auth } from "@/auth"
 import { parseJsonWithSchema } from "@/lib/api/validation"
 import prisma from "@/lib/prismadb"
-import { NextRequest, NextResponse } from "next/server"
+import { after, NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { requireRole, requireUser } from "@/lib/api/authz"
 import { calculateUnusedReservedCredit } from "@/lib/order-balance"
@@ -9,6 +9,7 @@ import { cancelOrder } from "@/lib/order-cancellation"
 import { applyOrderStockChanges, InsufficientOrderStock, orderStockChanges } from "@/lib/order-stock"
 import { isOrderWriteConflict, nextOrderVersion, OrderWriteConflict } from "@/lib/order-write"
 import { scheduleOrderCancellationAlert } from "@/lib/twilio/order-cancellation-alert"
+import { queueConfirmations } from "@/lib/twilio/confirmation-queue"
 import { revalidatePath } from "next/cache"
 
 async function canAccessOrder(userEmail: string, orderUserId?: string | null) {
@@ -364,7 +365,7 @@ export async function PUT(req: NextRequest, props: { params: Promise<{ id: strin
         resolvedBalanceApplied = true
       }
 
-      return transaction.order.update({
+      const saved = await transaction.order.update({
         where: { id: orderId },
         data: {
         total: updatedTotal,
@@ -406,7 +407,21 @@ export async function PUT(req: NextRequest, props: { params: Promise<{ id: strin
         },
         include: { products: { include: { product: true } } },
       })
+      if (saved.status === "confirmed" && existingOrder.status !== "confirmed") {
+        await queueConfirmations(transaction, saved)
+      }
+      return saved
     }, { maxWait: 3_000, timeout: 15_000 })
+    if (updatedOrder.status === "confirmed" && existingOrder.status !== "confirmed") {
+      after(async () => {
+        try {
+          const { notifyConfirmedOrder } = await import("@/lib/twilio/order-confirmation")
+          await notifyConfirmedOrder(orderId, updatedOrder.updatedAt.getTime())
+        } catch {
+          console.warn("Order confirmation notifications incomplete", { orderId })
+        }
+      })
+    }
     return NextResponse.json(updatedOrder, { status: 200 })
   } catch (error) {
     if (isOrderWriteConflict(error)) {

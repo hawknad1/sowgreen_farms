@@ -1,4 +1,4 @@
-import twilio from "twilio"
+import client from "@/lib/twilio/twilio"
 
 import { NextRequest, NextResponse } from "next/server"
 import { getTemplateMapFromBase64 } from "@/lib/twilio/template"
@@ -6,12 +6,9 @@ import { truncate } from "@/lib/twilio/truncate"
 import { prepareOrderDetails } from "@/lib/twilio/prepareOrderDetails"
 import { Staff } from "@/types"
 
-const accountSid = process.env.TWILIO_ACCOUNT_SID!
-const authToken = process.env.TWILIO_AUTH_TOKEN!
 const whatsappNumber = process.env.TWILIO_WHATSAPP_SENDER!
 const messagingServiceSid = process.env.TWILIO_MESSAGING_SERVICE_SID!
 
-const client = twilio(accountSid, authToken)
 
 // Types
 interface Product {
@@ -152,6 +149,7 @@ interface Order {
 // }
 
 export async function POST(req: NextRequest) {
+  if (!client) return NextResponse.json({ error: "WhatsApp is disabled or unavailable" }, { status: 503 })
   try {
     const order: Order = await req.json()
     const shipping = order.shippingAddress
